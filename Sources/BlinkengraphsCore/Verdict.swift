@@ -1,24 +1,6 @@
 // rules/verdict.md
 import Foundation
 
-public struct Probe: Codable, Hashable, Sendable {
-    public static let gateway = "gateway"
-    public static let systemDNS = "system-dns"
-
-    public var target: String
-    /// `icmp`, `dns`, `tcp:<port>` or `udp:<port>`.
-    public var `protocol`: String
-
-    public init(target: String, protocol: String) { self.target = target; self.protocol = `protocol` }
-
-    /// The Target's IP version, when it is an address literal. Names like `gateway` have none.
-    public var isIPv6: Bool? {
-        if target.contains(":") { return true }
-        let parts = target.split(separator: ".")
-        return parts.count == 4 && parts.allSatisfy { UInt8($0) != nil } ? false : nil
-    }
-}
-
 public enum FaultDomain: String, Codable, Sendable {
     case localLoad = "LocalLoad", lan = "Lan", isp = "Isp", dns = "Dns", remote = "Remote"
     case icmpFiltering = "IcmpFiltering", selfSaturation = "SelfSaturation", offline = "Offline", vpn = "Vpn"
@@ -43,48 +25,95 @@ public struct Finding: Codable, Equatable, Sendable {
     }
 }
 
-public struct VerdictInput: Codable, Sendable {
-    public struct ProbeStat: Codable, Sendable {
-        public var probe: Probe
-        public var stat: ProbeStats
-        public init(probe: Probe, stat: ProbeStats) { self.probe = probe; self.stat = stat }
+/// The details of a Probe's last successful result that the Verdict reads (spec rules/probe.md,
+/// "Schemes"): a local Probe's Metrics, or the Captive-portal member's response.
+public struct ProbeDetails: Codable, Equatable, Sendable {
+    public enum Pressure: String, Codable, Sendable { case normal, warn, critical }
+
+    public struct Disk: Codable, Equatable, Sendable {
+        /// Share of time with at least one request in flight, in %.
+        public var busy: Double
+        /// Mean time per completed request, in ms.
+        public var responseMs: Double
+        public init(busy: Double, responseMs: Double) { self.busy = busy; self.responseMs = responseMs }
+        enum CodingKeys: String, CodingKey { case busy, responseMs = "response_ms" }
     }
 
-    /// Denied Probes are absent.
-    public var probes: [ProbeStat]
-    /// The last Sample. iOS fills only `netUp`.
-    public var sample: Sample?
+    /// `cpu`: the non-idle share of all logical CPUs, in %.
+    public var busy: Double?
+    /// `memory`: the Memory Pressure level.
+    public var pressure: Pressure?
+    /// `memory`: bytes read from disk into memory per second.
+    public var pageIns: Double?
+    /// `disk`: one per physical disk.
+    public var disks: [Disk]?
+    /// `net`: bytes per second.
+    public var down: Double?
+    public var up: Double?
+    /// `http`: the response's status and the length of its body.
+    public var httpStatus: Int?
+    public var bodyBytes: Int?
+
+    public init(busy: Double? = nil, pressure: Pressure? = nil, pageIns: Double? = nil, disks: [Disk]? = nil,
+                down: Double? = nil, up: Double? = nil, httpStatus: Int? = nil, bodyBytes: Int? = nil) {
+        self.busy = busy; self.pressure = pressure; self.pageIns = pageIns; self.disks = disks
+        self.down = down; self.up = up; self.httpStatus = httpStatus; self.bodyBytes = bodyBytes
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case busy, pressure, pageIns = "page_ins", disks, down, up
+        case httpStatus = "http_status", bodyBytes = "body_bytes"
+    }
+}
+
+public struct VerdictInput: Codable, Sendable {
+    /// One Diagnostics member. A network member carries `stat`; a local member and the
+    /// Captive-portal member carry `last`. One that is off, has no stats, or has never
+    /// succeeded is absent from the input.
+    public struct Member: Codable, Sendable {
+        public var role: Role
+        public var url: Probe
+        public var stat: ProbeStats?
+        public var last: ProbeDetails?
+        public init(role: Role, url: Probe, stat: ProbeStats? = nil, last: ProbeDetails? = nil) {
+            self.role = role; self.url = url; self.stat = stat; self.last = last
+        }
+    }
+
+    /// In role order, which ties follow.
+    public var diagnostics: [Member]
     public var uploadPeakBps: Double
     /// Whether the OS reports any usable network path; absent in a vector means true.
     public var pathUp: Bool
+    /// The adapter Diagnostics' `via` names, when that adapter is absent.
+    public var viaMissing: String?
     /// Whether the traffic goes through a VPN tunnel; absent in a vector means false.
     public var viaVPN: Bool
-    /// Whether a sign-in page holds back the internet; absent in a vector means false.
+    /// Whether the OS reports a captive network; absent in a vector means false.
     public var captivePortal: Bool
     /// Seconds since the last Pause ended; nil when there has been none.
     public var sincePauseS: Double?
     /// `history.recent_window_s`: how long after a Pause "Resuming measurements" can show.
     public var windowS: Double
 
-    public init(probes: [ProbeStat], sample: Sample? = nil, uploadPeakBps: Double = 0,
-                pathUp: Bool = true, viaVPN: Bool = false, captivePortal: Bool = false,
-                sincePauseS: Double? = nil, windowS: Double = 30) {
-        self.probes = probes; self.sample = sample; self.uploadPeakBps = uploadPeakBps
-        self.pathUp = pathUp; self.viaVPN = viaVPN; self.captivePortal = captivePortal
+    public init(diagnostics: [Member], uploadPeakBps: Double = 0, pathUp: Bool = true, viaMissing: String? = nil,
+                viaVPN: Bool = false, captivePortal: Bool = false, sincePauseS: Double? = nil, windowS: Double = 30) {
+        self.diagnostics = diagnostics; self.uploadPeakBps = uploadPeakBps
+        self.pathUp = pathUp; self.viaMissing = viaMissing; self.viaVPN = viaVPN; self.captivePortal = captivePortal
         self.sincePauseS = sincePauseS; self.windowS = windowS
     }
 
     enum CodingKeys: String, CodingKey {
-        case probes, sample, uploadPeakBps = "upload_peak_bps", pathUp = "path_up", viaVPN = "via_vpn"
-        case captivePortal = "captive_portal", sincePauseS = "since_pause_s"
+        case diagnostics, uploadPeakBps = "upload_peak_bps", pathUp = "path_up", viaMissing = "via_missing"
+        case viaVPN = "via_vpn", captivePortal = "captive_portal", sincePauseS = "since_pause_s"
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        probes = try c.decode([ProbeStat].self, forKey: .probes)
-        sample = try c.decodeIfPresent(Sample.self, forKey: .sample)
+        diagnostics = try c.decode([Member].self, forKey: .diagnostics)
         uploadPeakBps = try c.decodeIfPresent(Double.self, forKey: .uploadPeakBps) ?? 0
         pathUp = try c.decodeIfPresent(Bool.self, forKey: .pathUp) ?? true
+        viaMissing = try c.decodeIfPresent(String.self, forKey: .viaMissing)
         viaVPN = try c.decodeIfPresent(Bool.self, forKey: .viaVPN) ?? false
         captivePortal = try c.decodeIfPresent(Bool.self, forKey: .captivePortal) ?? false
         sincePauseS = try c.decodeIfPresent(Double.self, forKey: .sincePauseS)
@@ -93,23 +122,36 @@ public struct VerdictInput: Codable, Sendable {
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(probes, forKey: .probes)
-        try c.encodeIfPresent(sample, forKey: .sample)
+        try c.encode(diagnostics, forKey: .diagnostics)
         try c.encode(uploadPeakBps, forKey: .uploadPeakBps)
         try c.encode(pathUp, forKey: .pathUp)
+        try c.encodeIfPresent(viaMissing, forKey: .viaMissing)
         try c.encode(viaVPN, forKey: .viaVPN)
         try c.encode(captivePortal, forKey: .captivePortal)
         try c.encodeIfPresent(sincePauseS, forKey: .sincePauseS)
     }
+
+    func last(_ role: Role) -> ProbeDetails? { diagnostics.first { $0.role == role }?.last }
+
+    /// spec rules/verdict.md, "Captive portal signal": the OS says so, or the Captive-portal
+    /// member's last result isn't an empty 204. Nothing else implies a portal.
+    public var portalSignal: Bool {
+        if captivePortal { return true }
+        guard let last = last(.captivePortal) else { return false }
+        return (last.httpStatus ?? 204) != 204 || (last.bodyBytes ?? 0) != 0
+    }
 }
 
 public enum Verdict {
-    /// Findings, most severe first. Never empty.
+    /// Findings, most severe first. Never empty. With Diagnostics off there is no Verdict at
+    /// all: the caller doesn't evaluate.
     public static func evaluate(_ input: VerdictInput) -> [Finding] {
         var findings: [Finding]
         if !input.pathUp {
             // With no network path, Offline replaces every network and DNS rule.
             findings = [Finding(domain: .offline, severity: .crit, headline: "No network connection")]
+        } else if let via = input.viaMissing {
+            findings = [Finding(domain: .offline, severity: .crit, headline: "\(via) not connected")]
         } else if resuming(input) {
             // Right after a Pause no Probe has stats yet: a resume never reads as a fault.
             findings = [Finding(domain: .paused, severity: .ok, headline: "Resuming measurements")]
@@ -118,9 +160,9 @@ public enum Verdict {
             // Rule 1 stops every other network rule, the DNS rule included (vector lan-down).
             let lanDown = network.first?.domain == .lan && network.first?.severity == .crit
             // A portal hijacks DNS too, so the DNS rule doesn't run behind one.
-            findings = network + (lanDown || input.captivePortal ? [] : dnsFindings(input))
+            findings = network + (lanDown || input.portalSignal ? [] : dnsFindings(input))
         }
-        findings += localFindings(input.sample)
+        findings += localFindings(input)
         if findings.isEmpty { return [Finding(domain: .clear, severity: .ok, headline: "All clear")] }
         // Stable: ties keep rule order.
         findings = findings.enumerated()
@@ -129,22 +171,30 @@ public enum Verdict {
         return findings
     }
 
-    private typealias P = VerdictInput.ProbeStat
-
-    /// rules/verdict.md, "Resuming": no Gateway or Internet Probe has stats, within a window of a Pause.
-    private static func resuming(_ input: VerdictInput) -> Bool {
-        guard let since = input.sincePauseS, since < input.windowS else { return false }
-        return !input.probes.contains { $0.probe.target != Probe.systemDNS && $0.probe.protocol != "dns" }
+    /// A network member with its stats.
+    private struct P {
+        var role: Role
+        var host: String
+        var stat: ProbeStats
+        /// A Gateway or Internet member only counts once it has a baseline or has recorded loss.
+        var counts: Bool { stat.baselineMs != nil || stat.loss > 0 }
     }
 
-    private static func counts(_ p: P) -> Bool { p.stat.baselineMs != nil || p.stat.loss > 0 }
+    private static func members(_ input: VerdictInput, where keep: (Role) -> Bool) -> [P] {
+        input.diagnostics.compactMap { m in
+            keep(m.role) ? m.stat.map { P(role: m.role, host: m.url.host, stat: $0) } : nil
+        }
+    }
+
+    /// rules/verdict.md, "Resuming": no Gateway or Internet member is present, within a window of a Pause.
+    private static func resuming(_ input: VerdictInput) -> Bool {
+        guard let since = input.sincePauseS, since < input.windowS else { return false }
+        return members(input) { $0 == .gateway || $0.isInternet }.isEmpty
+    }
 
     private static func networkFindings(_ input: VerdictInput) -> [Finding] {
-        let gateway = input.probes.filter { $0.probe.target == Probe.gateway && counts($0) }
-        var internet = input.probes.filter {
-            $0.probe.target != Probe.gateway && $0.probe.target != Probe.systemDNS
-                && $0.probe.protocol != "dns" && counts($0)
-        }
+        let gateway = members(input) { $0 == .gateway }.filter(\.counts)
+        var internet = members(input, where: \.isInternet).filter(\.counts)
         let gatewayLoss = gateway.map(\.stat.loss).max()
         var out: [Finding] = []
 
@@ -157,13 +207,13 @@ public enum Verdict {
             out.append(Finding(domain: .lan, severity: .warn, headline: "Local network unstable: gateway losing \(pct(g))"))
         }
         // A sign-in page explains Internet loss; the family rules and rules 3–7 don't run.
-        if input.captivePortal {
+        if input.portalSignal {
             return out + [Finding(domain: .captivePortal, severity: .warn, headline: "Sign-in page is blocking the internet")]
         }
         // One address family down while the other works: say so, then judge only the working one,
         // so a broken IPv6 path never reads as a remote host's problem.
-        let v4 = internet.filter { $0.probe.isIPv6 == false }
-        let v6 = internet.filter { $0.probe.isIPv6 == true }
+        let v4 = internet.filter { $0.role.family == .ip4 }
+        let v6 = internet.filter { $0.role.family == .ip6 }
         func bestLoss(_ ps: [P]) -> Double { ps.map(\.stat.loss).min() ?? 1 }
         func works(_ ps: [P]) -> Bool { ps.contains { $0.stat.loss < 0.05 } }
         // Through a VPN, what would blame the ISP or ping filtering is the tunnel or its exit.
@@ -186,12 +236,15 @@ public enum Verdict {
         guard !internet.isEmpty else { return out }
 
         // Worst and best compare loss as shown, a whole percent; among equals the first in
-        // Probe Group order wins, so the headline doesn't flip between refreshes.
+        // role order wins, so the headline doesn't flip between refreshes.
         func shown(_ p: P) -> Int { Int((p.stat.loss * 100).rounded()) }
         let best = internet.first { p in internet.allSatisfy { shown(p) <= shown($0) } }!
         let worst = internet.first { p in internet.allSatisfy { shown(p) >= shown($0) } }!
-        let icmp = internet.filter { $0.probe.protocol == "icmp" }
-        let tcp = internet.filter { $0.probe.protocol.hasPrefix("tcp:") }
+        let icmp = internet.filter(\.role.isICMP)
+        let https = internet.filter { !$0.role.isICMP }
+        // Rule 6 compares hosts, not members: ICMP lost to a host whose HTTPS is fine is not
+        // that host's problem.
+        let good = internet.first { $0.stat.loss < 0.05 && $0.host != worst.host }
 
         // 3–7: the first that matches wins.
         if best.stat.loss >= 0.5 && vpn {
@@ -201,21 +254,20 @@ public enum Verdict {
             out.append(Finding(domain: .isp, severity: .crit, headline: gateway.isEmpty
                 ? "Internet unreachable, gateway not measured: ISP or WAN problem"
                 : "Gateway OK, internet unreachable: ISP or WAN problem"))
-        } else if !icmp.isEmpty, icmp.allSatisfy({ $0.stat.loss >= 0.5 }), tcp.contains(where: { $0.stat.loss < 0.05 }) {
+        } else if !icmp.isEmpty, icmp.allSatisfy({ $0.stat.loss >= 0.5 }), https.contains(where: { $0.stat.loss < 0.05 }) {
             out.append(vpn
                 ? Finding(domain: .vpn, severity: .warn, headline: "ICMP blocked; TCP gets through: VPN filters ping")
                 : Finding(domain: .icmpFiltering, severity: .warn,
                           headline: "ICMP blocked; TCP gets through: something filters ping"))
-        } else if worst.stat.loss >= 0.05, best.stat.loss >= 0.05 {
+        } else if worst.stat.loss >= 0.05, internet.allSatisfy({ $0.stat.loss >= 0.05 }) {
             let prefix = gateway.isEmpty ? "" : "Gateway OK, "
             out.append(Finding(domain: blame, severity: worst.stat.loss >= 0.2 ? .crit : .warn, headline: vpn
-                ? "\(worst.probe.target) losing \(pct(worst.stat.loss)) through VPN: VPN or its exit problem"
-                : "\(prefix)\(worst.probe.target) losing \(pct(worst.stat.loss)): ISP problem"))
-        } else if worst.stat.loss >= 0.05 {
-            let good = internet.first { $0.stat.loss < 0.05 && $0.probe.target != worst.probe.target } ?? best
+                ? "\(worst.host) losing \(pct(worst.stat.loss)) through VPN: VPN or its exit problem"
+                : "\(prefix)\(worst.host) losing \(pct(worst.stat.loss)): ISP problem"))
+        } else if worst.stat.loss >= 0.05, let good {
             out.append(Finding(domain: .remote, severity: .warn, headline:
-                "\(worst.probe.target) losing \(pct(worst.stat.loss)), \(good.probe.target) fine: problem is on their side"))
-        } else if let up = input.sample?.netUp, up > 1_000_000, up >= 0.8 * input.uploadPeakBps,
+                "\(worst.host) losing \(pct(worst.stat.loss)), \(good.host) fine: problem is on their side"))
+        } else if let up = input.last(.net)?.up, up > 1_000_000, up >= 0.8 * input.uploadPeakBps,
                   let p = internet.first(where: { p in
                       guard let rtt = p.stat.rttMs, let base = p.stat.baselineMs else { return false }
                       return rtt > 3 * base && rtt - base > 30
@@ -227,34 +279,33 @@ public enum Verdict {
     }
 
     private static func dnsFindings(_ input: VerdictInput) -> [Finding] {
-        let dns = input.probes.filter { $0.probe.protocol == "dns" }
         func bad(_ p: P) -> Bool { p.stat.loss >= 0.3 || (p.stat.rttMs ?? 0) > 250 }
-        guard let system = dns.first(where: { $0.probe.target == Probe.systemDNS }), bad(system) else { return [] }
+        guard let system = members(input, where: { $0 == .systemDNS }).first, bad(system) else { return [] }
         var headline = system.stat.loss >= 0.3
             ? "Your DNS server is losing \(pct(system.stat.loss))"
             : "Your DNS server is slow (\(ms(system.stat.rttMs!)) ms)"
-        if let fine = dns.first(where: { $0.probe.target != Probe.systemDNS && !bad($0) }) {
-            headline += "; \(fine.probe.target) answers fine"
+        if let direct = members(input, where: { $0 == .directDNS }).first, !bad(direct) {
+            headline += "; \(direct.host) answers fine"
         }
         return [Finding(domain: .dns, severity: .warn, headline: headline)]
     }
 
-    /// Windows-named Metrics; iOS never supplies them, but implementing them keeps every vector passing.
-    /// rules/verdict.md, "Local rules".
-    private static func localFindings(_ sample: Sample?) -> [Finding] {
-        guard let s = sample else { return [] }
+    /// spec rules/verdict.md, "Local rules": each reads its member's last successful result.
+    /// 4 096 000 B/s is 1000 pages/s of 4 KiB.
+    private static func localFindings(_ input: VerdictInput) -> [Finding] {
         var out: [Finding] = []
-        if let cpu = s.cpuBusy, cpu >= 90 {
+        if let cpu = input.last(.cpu)?.busy, cpu >= 90 {
             out.append(Finding(domain: .localLoad, severity: .crit, headline: "CPU pinned at \(whole(cpu))%"))
         }
-        if s.memPressure == .critical {
+        let memory = input.last(.memory)
+        if memory?.pressure == .critical {
             out.append(Finding(domain: .localLoad, severity: .crit, headline: "Memory nearly exhausted"))
-        } else if let rate = s.memPageIns, rate >= Sample.heavyPageInsBps {
+        } else if let rate = memory?.pageIns, rate >= 4_096_000 {
             out.append(Finding(domain: .localLoad, severity: .warn, headline: "Paging heavily: \(bytes(rate))/s from disk"))
         }
         // The busiest saturated disk; on a tie, the first listed.
-        var worst: Sample.Disk?
-        for d in s.disks where d.busy >= 90 && d.responseMs >= 50 && d.busy > (worst?.busy ?? -1) { worst = d }
+        var worst: ProbeDetails.Disk?
+        for d in input.last(.disk)?.disks ?? [] where d.busy >= 90 && d.responseMs >= 50 && d.busy > (worst?.busy ?? -1) { worst = d }
         if let disk = worst {
             out.append(Finding(domain: .localLoad, severity: .warn,
                                headline: "Disk saturated: \(whole(disk.busy))% busy, \(whole(disk.responseMs)) ms response"))

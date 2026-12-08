@@ -12,11 +12,20 @@ struct VerdictVector: Decodable {
     }
 }
 
-@Test func deniedProbesAreAbsentNotLost() {
+@Test func aProbeThatSendsNothingIsAbsentNotLost() {
     // A denied Gateway Probe never reaches the Verdict, so healthy internet reads as clear.
-    let input = VerdictInput(probes: [
-        .init(probe: .init(target: "1.1.1.1", protocol: "icmp"),
-              stat: .init(loss: 0, rttMs: 12, baselineMs: 12, jitterMs: 1)),
+    let input = VerdictInput(diagnostics: [
+        .init(role: .icmpIP4, url: probe("icmp://1.1.1.1"), stat: .init(loss: 0, rttMs: 12, baselineMs: 12, jitterMs: 1)),
     ])
     #expect(Verdict.evaluate(input) == [Finding(domain: .clear, severity: .ok, headline: "All clear")])
+}
+
+@Test func anEmpty204IsNoPortal() {
+    func signal(_ status: Int, _ bytes: Int) -> Bool {
+        VerdictInput(diagnostics: [.init(role: .captivePortal, url: probe("http://cp.cloudflare.com/generate_204"),
+                                         last: .init(httpStatus: status, bodyBytes: bytes))]).portalSignal
+    }
+    #expect(!signal(204, 0))
+    #expect(signal(200, 0))
+    #expect(signal(204, 12))
 }

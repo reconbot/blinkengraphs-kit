@@ -32,14 +32,14 @@ private func input() -> ReportInput {
         header: ["app 0.1.0", "spec 1.4.0"],
         verdict: [Finding(domain: .clear, severity: .ok, headline: "All clear")],
         connection: [("Via", "Wi-Fi"), ("Gateway", "192.168.1.1")],
-        probes: [
-            Probe(target: "1.1.1.1", protocol: "icmp"): ProbeStats(loss: 0.04, rttMs: 15, baselineMs: 14, jitterMs: 1.25),
-        ],
-        denied: [Probe(target: "gateway", protocol: "icmp")],
-        hops: ["1.1.1.1": [
+        probes: [probe("icmp://gateway"), probe("icmp://1.1.1.1"), probe("trace://1.1.1.1")],
+        stats: [probe("icmp://1.1.1.1"): ProbeStats(loss: 0.04, rttMs: 15, baselineMs: 14, jitterMs: 1.25)],
+        notSent: [probe("icmp://gateway"): .denied],
+        hops: [probe("trace://1.1.1.1"): [
             HopRow(ttl: 1, addr: "192.168.1.1", sent: 10, loss: 0, lastMs: 10, bestMs: 9, avgMs: 10, worstMs: 12),
             HopRow(ttl: 2, addr: "96.246.46.1", sent: 10, loss: 0.1, lastMs: 14, bestMs: 13, avgMs: 14, worstMs: 20),
             HopRow(ttl: 3, addr: nil, sent: 10, loss: 1, lastMs: nil, bestMs: nil, avgMs: nil, worstMs: nil),
+            HopRow(ttl: 4, addr: nil, sent: 10, loss: 1, lastMs: nil, bestMs: nil, avgMs: nil, worstMs: nil),
         ]],
         names: ["192.168.1.1": "unifi.rbrtr.net", "96.246.46.1": "lo0-100.nycm.verizon-gni.net"],
         targets: targets
@@ -48,8 +48,8 @@ private func input() -> ReportInput {
 
 @Test func reportHasEverySection() {
     let text = Report.text(input(), redact: false)
-    for needle in ["Verdict", "Ok  Clear  All clear", "Connection", "Via", "Probes", "1.1.1.1 icmp",
-                   "4%", "denied", "Hop Trace to 1.1.1.1", "unifi.rbrtr.net (192.168.1.1)", "lo0-100.nycm.verizon-gni.net"] {
+    for needle in ["Verdict", "Ok  Clear  All clear", "Connection", "Via", "Probes", "icmp://1.1.1.1",
+                   "4%", "denied", "Hop Trace to 1.1.1.1", "hops 3–4 · no reply", "unifi.rbrtr.net (192.168.1.1)", "lo0-100.nycm.verizon-gni.net"] {
         #expect(text.contains(needle), "missing \(needle)")
     }
 }
@@ -72,7 +72,7 @@ private func input() -> ReportInput {
 
 @Test func noProbesSaysPaused() {
     var i = input()
-    i.probes = [:]
-    i.denied = []
+    i.stats = [:]
+    i.notSent = [:]
     #expect(Report.text(i, redact: false).contains("paused: no network path"))
 }

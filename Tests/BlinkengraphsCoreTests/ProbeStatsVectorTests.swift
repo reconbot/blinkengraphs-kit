@@ -4,14 +4,16 @@ import BlinkengraphsCore
 struct ProbeStatsVector: Decodable {
     let now: Double
     let raw_s: Double
-    let window_s: Double?
+    let recent_window_s: Double
+    let interval_s: Double
     let results: [ProbeResult]
     let expected: ProbeStats?
 }
 
 @Test func probeStatsVectors() throws {
     for (name, v) in try Spec.vectors("probe-stats", as: ProbeStatsVector.self) {
-        let s = ProbeStats.of(v.results, now: v.now, windowSeconds: v.window_s ?? 30, rawSeconds: v.raw_s)
+        let window = ProbeStats.windowSeconds(recent: v.recent_window_s, interval: v.interval_s)
+        let s = ProbeStats.of(v.results, now: v.now, windowSeconds: window, rawSeconds: v.raw_s)
         guard let e = v.expected else {
             #expect(s == nil, "\(name): an empty window has no stats")
             continue

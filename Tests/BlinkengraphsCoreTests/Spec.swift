@@ -1,3 +1,4 @@
+import BlinkengraphsCore
 import Foundation
 
 /// Locates the pinned spec checkout (the `spec` submodule) and decodes its vectors.
@@ -34,3 +35,6 @@ func close(_ a: Double?, _ b: Double?, within tolerance: Double = 0.01) -> Bool 
     default: false
     }
 }
+
+/// A Probe from its URL; the tests' URLs are all valid.
+func probe(_ url: String) -> Probe { Probe(url, dnsQueryName: "cloudflare.com")! }

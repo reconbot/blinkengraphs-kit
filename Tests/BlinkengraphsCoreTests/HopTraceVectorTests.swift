@@ -24,20 +24,30 @@ struct HopTraceVector: Decodable {
     }
 }
 
-private func row(_ ttl: Int, _ addr: String?) -> HopRow {
-    HopRow(ttl: ttl, addr: addr, sent: 5, loss: addr == nil ? 1 : 0, lastMs: nil, bestMs: nil, avgMs: nil, worstMs: nil)
+private struct HopDisplayVector: Decodable {
+    struct Hop: Decodable { var ttl: Int; var addr: String? }
+    struct Shown: Decodable, Equatable { var ttl: Int?; var from: Int?; var to: Int? }
+    let hops: [Hop]
+    let expected: [Shown]
 }
 
-@Test func silentTailCollapses() {
-    let rows = [row(1, "100.68.70.116")] + (2...30).map { row($0, nil) }
-    let (shown, silent) = HopTrace.collapsingSilentTail(rows)
-    #expect(shown.map(\.ttl) == [1])
-    #expect(silent == 2...30)
+/// spec rules/hop-trace.md, "Silent hops".
+@Test func hopDisplayVectors() throws {
+    for (name, v) in try Spec.vectors("hop-display", as: HopDisplayVector.self) {
+        let rows = v.hops.map { HopRow(ttl: $0.ttl, addr: $0.addr, sent: 5, loss: 0, lastMs: nil, bestMs: nil, avgMs: nil, worstMs: nil) }
+        let shown = HopTrace.foldingSilentHops(rows).map { line -> HopDisplayVector.Shown in
+            switch line {
+            case .hop(let r): .init(ttl: r.ttl)
+            case .silent(let t): .init(from: t.lowerBound, to: t.upperBound)
+            }
+        }
+        #expect(shown == v.expected, "\(name)")
+    }
 }
 
-@Test func silentHopsInTheMiddleStay() {
-    let rows = [row(1, "a"), row(2, nil), row(3, "b")]
-    let (shown, silent) = HopTrace.collapsingSilentTail(rows)
-    #expect(shown.count == 3)
-    #expect(silent == nil)
+@Test func aSweepIsItsProbesRound() {
+    #expect(HopTrace.roundRTT([HopResult(ttl: 4, addr: "1.1.1.1", rttMs: 14, reached: true),
+                               HopResult(ttl: 3, addr: "1.1.1.1", rttMs: 12, reached: true),
+                               HopResult(ttl: 1, addr: "10.0.0.1", rttMs: 1, reached: false)]) == 12)
+    #expect(HopTrace.roundRTT([HopResult(ttl: 1, addr: "10.0.0.1", rttMs: 1, reached: false)]) == nil)
 }

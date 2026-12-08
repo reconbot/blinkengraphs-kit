@@ -3,60 +3,6 @@
 import Foundation
 
 public struct Defaults: Decodable, Sendable {
-    /// One row of a Probe Group: a Target and what to measure on it (CONTEXT.md "Probe Group").
-    public struct Target: Codable, Equatable, Hashable, Sendable {
-        public var target: String
-        public var icmp: Bool
-        public var dns: Bool
-        public var trace: Bool
-        public var tcp: Int?
-        public var udp: Int?
-
-        public init(target: String, icmp: Bool, dns: Bool, trace: Bool, tcp: Int?, udp: Int?) {
-            self.target = target; self.icmp = icmp; self.dns = dns; self.trace = trace; self.tcp = tcp; self.udp = udp
-        }
-
-        /// `gateway`, `system-dns`, an IPv4 or IPv6 address, or a host name (RFC 1123 labels).
-        public static func isValid(_ text: String) -> Bool {
-            if text == Probe.gateway || text == Probe.systemDNS || PublicAddress.canonical(text) != nil { return true }
-            let labels = text.split(separator: ".", omittingEmptySubsequences: false)
-            guard text.count <= 253, !labels.isEmpty, labels.allSatisfy({ !$0.isEmpty && $0.count <= 63 }) else { return false }
-            // An all-numeric name would be a malformed address, not a host.
-            guard labels.contains(where: { $0.contains { !$0.isNumber } }) else { return false }
-            return labels.allSatisfy { label in
-                label.allSatisfy { ($0.isASCII && ($0.isLetter || $0.isNumber)) || $0 == "-" }
-                    && label.first != "-" && label.last != "-"
-            }
-        }
-
-        /// The Gateway and the system resolver have no route to trace.
-        public var traceable: Bool { target != Probe.gateway && target != Probe.systemDNS }
-    }
-
-    public struct ProbeGroup: Codable, Equatable, Sendable {
-        public var name: String
-        public var targets: [Target]
-        public var latencyMs: Int
-        public var dnsMs: Int
-        public var traceMs: Int
-
-        public init(name: String, targets: [Target], latencyMs: Int, dnsMs: Int, traceMs: Int) {
-            self.name = name; self.targets = targets; self.latencyMs = latencyMs; self.dnsMs = dnsMs; self.traceMs = traceMs
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case name, targets, latencyMs = "latency_ms", dnsMs = "dns_ms", traceMs = "trace_ms"
-        }
-
-        /// Latency and DNS Probes this group runs, in table order.
-        public var probes: [Probe] {
-            targets.flatMap { t in
-                [t.icmp ? "icmp" : nil, t.tcp.map { "tcp:\($0)" }, t.udp.map { "udp:\($0)" }, t.dns ? "dns" : nil]
-                    .compactMap { $0 }.map { Probe(target: t.target, protocol: $0) }
-            }
-        }
-    }
-
     public struct History: Decodable, Sendable {
         public struct ArchiveDefaults: Decodable, Sendable {
             public var stepS: Int
@@ -91,35 +37,46 @@ public struct Defaults: Decodable, Sendable {
         /// One URL per IP version; each host has addresses of that version only, so DNS picks it.
         public var httpsURLIPv4: String
         public var httpsURLIPv6: String
-        public var refreshS: Int
         enum CodingKeys: String, CodingKey {
             case dnsName = "dns_name", dnsServer = "dns_server", httpsURLIPv4 = "https_url_ipv4",
-                 httpsURLIPv6 = "https_url_ipv6", refreshS = "refresh_s"
+                 httpsURLIPv6 = "https_url_ipv6"
         }
         public func httpsURL(_ family: IPFamily) -> String { family == .ipv6 ? httpsURLIPv6 : httpsURLIPv4 }
     }
 
-    public var probeGroup: ProbeGroup
+    /// The Light Theme and the Dark Theme, by id (spec tokens/README.md, "Themes").
+    public struct ThemeChoice: Codable, Equatable, Sendable {
+        public var light: String
+        public var dark: String
+        public init(light: String, dark: String) { self.light = light; self.dark = dark }
+    }
+
+    public var diagnostics: Diagnostics
+    /// The user's groups as a new config starts: one, "Default", empty.
+    public var probeGroups: [ProbeGroup]
     public var history: History
     public var hopTrace: HopTraceDefaults
     public var maxTimeoutMs: Int
     public var dnsQueryName: String
+    /// `dns://system` resolves random names under it (spec rules/probe.md, "DNS").
+    public var systemDNSDomain: String
     /// The Appearance until the user picks one in Settings.
     public var appearance: Appearance
+    public var theme: ThemeChoice
     /// What a history graph point shows until the user picks one in Settings (rules/graph-aggregate.md).
     public var graphAggregate: Aggregate
-    /// What a Probe's latency readout shows until the user picks one (rules/probe-stats.md, "Readouts").
+    /// The latency a Probe's card shows until the user picks one (rules/probe-stats.md, "Shown latency").
     public var readoutAggregate: Aggregate
-    /// Plain HTTP on purpose: a portal can intercept it (rules/verdict.md, "Captive Portal").
-    public var captivePortalURL: String
     public var publicAddress: PublicAddressDefaults
 
     enum CodingKeys: String, CodingKey {
-        case probeGroup = "probe_group", history, hopTrace = "hop_trace"
-        case maxTimeoutMs = "max_timeout_ms", dnsQueryName = "dns_query_name", appearance
-        case graphAggregate = "graph_aggregate", readoutAggregate = "readout_aggregate"
-        case captivePortalURL = "captive_portal_url", publicAddress = "public_address"
+        case diagnostics, probeGroups = "probe_groups", history, hopTrace = "hop_trace"
+        case maxTimeoutMs = "max_timeout_ms", dnsQueryName = "dns_query_name", systemDNSDomain = "system_dns_domain"
+        case appearance, theme, graphAggregate = "graph_aggregate", readoutAggregate = "readout_aggregate"
+        case publicAddress = "public_address"
     }
+
+    public var probeConfig: ProbeConfig { ProbeConfig(diagnostics: diagnostics, groups: probeGroups) }
 
     /// The spec's shared defaults with this platform's `defaults.override.json` merged over them.
     public static func decode(_ shared: Data, override: Data = Data("{}".utf8)) throws -> Defaults {
@@ -128,7 +85,8 @@ public struct Defaults: Decodable, Sendable {
         return try JSONDecoder().decode(Defaults.self, from: JSONSerialization.data(withJSONObject: merged))
     }
 
-    public func probeTimeoutMs(intervalMs: Int) -> Int { min(intervalMs, maxTimeoutMs) }
+    /// A Probe URL as a user typed it, normalized against these defaults; nil when refused.
+    public func probe(_ text: String) -> Probe? { Probe(text, dnsQueryName: dnsQueryName) }
 }
 
 /// CONTEXT.md "Appearance": the color set the app draws with. `system` follows the OS.
@@ -147,32 +105,44 @@ public struct RGB: Equatable, Sendable {
 }
 
 /// W3C design tokens, looked up by dotted path.
-public struct Tokens: Sendable {
-    private let colors: [String: RGB]
-    private let numbers: [String: Double]
+public struct Tokens: Sendable, Equatable {
+    private var colors: [String: RGB] = [:]
+    private var numbers: [String: Double] = [:]
+    private var strings: [String: String] = [:]
 
     public static func decode(_ data: Data) throws -> Tokens {
-        let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
-        var colors: [String: RGB] = [:], numbers: [String: Double] = [:]
+        Tokens(try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:])
+    }
+
+    init(_ root: [String: Any], prefix: [String] = []) {
         func walk(_ node: [String: Any], _ path: [String]) {
             if let type = node["$type"] as? String {
                 let key = path.joined(separator: ".")
                 switch type {
                 case "color": colors[key] = (node["$value"] as? String).flatMap(RGB.init(hex:))
                 case "number": numbers[key] = (node["$value"] as? NSNumber)?.doubleValue
-                default: break
+                default: strings[key] = node["$value"] as? String
                 }
                 return
             }
-            for (k, v) in node { if let child = v as? [String: Any] { walk(child, path + [k]) } }
+            for (k, v) in node where !k.hasPrefix("$") { if let child = v as? [String: Any] { walk(child, path + [k]) } }
         }
-        walk(root, [])
-        return Tokens(colors: colors, numbers: numbers)
+        walk(root, prefix)
     }
 
     /// Full dotted path, such as `color.severity.crit` or `threshold.meter-warn`.
     public func color(_ path: String) -> RGB? { colors[path] }
     public func number(_ path: String) -> Double? { numbers[path] }
+    public func string(_ path: String) -> String? { strings[path] }
+
+    /// These tokens with every path `base` has and these lack.
+    public func over(_ base: Tokens) -> Tokens {
+        var out = base
+        out.colors.merge(colors) { $1 }
+        out.numbers.merge(numbers) { $1 }
+        out.strings.merge(strings) { $1 }
+        return out
+    }
 }
 
 public enum DefaultsMerge {

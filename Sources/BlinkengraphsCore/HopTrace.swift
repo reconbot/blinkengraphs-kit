@@ -60,11 +60,39 @@ public struct HopTrace: Sendable {
         if r.reached { hops = hops.filter { $0.key <= r.ttl } }
     }
 
-    /// The rows to show, and the TTLs of the run of unanswered hops after the last one that
-    /// answered. Through a VPN or past a firewall that run can reach `max_ttl`; display only.
-    public static func collapsingSilentTail(_ rows: [HopRow]) -> (rows: [HopRow], silent: ClosedRange<Int>?) {
-        guard let last = rows.lastIndex(where: { $0.addr != nil }), last < rows.count - 1 else { return (rows, nil) }
-        return (Array(rows[...last]), rows[last + 1].ttl...rows[rows.count - 1].ttl)
+    /// One row of the hop table as shown: a hop, or a run of two or more consecutive silent
+    /// hops (no `addr`: no router has answered there) folded into one. Display only (spec
+    /// rules/hop-trace.md, "Silent hops"; `vectors/hop-display`).
+    public enum Line: Equatable, Sendable {
+        case hop(HopRow)
+        case silent(ClosedRange<Int>)
+
+        public var ttl: Int {
+            switch self {
+            case .hop(let row): row.ttl
+            case .silent(let ttls): ttls.lowerBound
+            }
+        }
+    }
+
+    public static func foldingSilentHops(_ rows: [HopRow]) -> [Line] {
+        var out: [Line] = []
+        var i = 0
+        while i < rows.count {
+            var j = i
+            while rows[i].addr == nil, j + 1 < rows.count, rows[j + 1].addr == nil, rows[j + 1].ttl == rows[j].ttl + 1 {
+                j += 1
+            }
+            out.append(j > i ? .silent(rows[i].ttl...rows[j].ttl) : .hop(rows[i]))
+            i = j + 1
+        }
+        return out
+    }
+
+    /// A sweep as its `trace://` Probe's Round: the host's RTT when it answered, nil (a
+    /// failure) when it didn't. The lowest TTL that reached it is the path's end.
+    public static func roundRTT(_ sweep: [HopResult]) -> Double? {
+        sweep.filter(\.reached).min { $0.ttl < $1.ttl }?.rttMs
     }
 
     public var table: [HopRow] {

@@ -1,10 +1,15 @@
 // spec rules/history.md: Raw plus three Archives, and the Pauses between measurements.
 
-/// What History keeps one series for: one Probe on one Link.
+/// What History keeps one series for: one series of one Probe on one Link, named
+/// `<url>#<series>`, such as `icmp://1.1.1.1#latency` or `cpu://#busy`. A network Probe has the
+/// one key `#latency`, whose Rows count its losses too.
 public struct HistoryKey: Hashable, Codable, Sendable {
     public var link: Link
-    public var probe: Probe
-    public init(link: Link, probe: Probe) { self.link = link; self.probe = probe }
+    public var series: String
+    public init(link: Link, series: String) { self.link = link; self.series = series }
+    public init(link: Link, probe: Probe, series: String = Probe.latency) {
+        self.init(link: link, series: "\(probe.url)#\(series)")
+    }
 }
 
 /// One change to History, as storage keeps it: replaying every record restores the History.
@@ -40,8 +45,12 @@ public struct History: Sendable {
 
     public let levels: [Level]
     public let rawSeconds: Int
-    /// `g`: how long after its `at` a result can still arrive.
-    public let g: Int
+    /// `g`: how long after its `at` a result can still arrive, `⌈timeout⌉ + 1` s. One value for
+    /// every key: the longest among the Probes running, so no Row is written before its last
+    /// result can arrive.
+    public private(set) var g: Int
+
+    public mutating func setGrace(_ seconds: Int) { g = max(seconds, 2) }
 
     public private(set) var raw: [HistoryKey: [RawResult]] = [:]
     public private(set) var pauses: [Pause] = []
