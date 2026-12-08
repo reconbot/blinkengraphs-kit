@@ -3,8 +3,8 @@ import Testing
 import BlinkengraphsCore
 
 private let wifi = Link(interface: "en0", gateway: "192.168.1.1")
-private let key = HistoryKey(link: wifi, probe: Probe(target: "1.1.1.1", protocol: "icmp"))
-private let gw = HistoryKey(link: wifi, probe: Probe(target: "gateway", protocol: "icmp"))
+private let key = HistoryKey(link: wifi, probe: probe("icmp://1.1.1.1"))
+private let gw = HistoryKey(link: wifi, probe: probe("icmp://gateway"))
 private let t0 = 1_800_000_000
 
 private func history() -> History {
@@ -88,7 +88,7 @@ private func history() -> History {
 @Test func aKillAfterAMarkPausesFromTheMark() throws {
     var m = Measurements(defaults: try Defaults.decode(Spec.file("defaults.json")), settle: 2)
     m.resume(at: Double(t0))
-    m.commit(.init(start: Double(t0) + 3.2, end: Double(t0) + 3.5, link: wifi, outcomes: [(key.probe, .reply(ms: 9))]))
+    m.commit(.init(start: Double(t0) + 3.2, end: Double(t0) + 3.5, link: wifi, probe: probe("icmp://1.1.1.1"), outcome: .success(ms: 9)))
     m.mark(at: Double(t0) + 60)
     var w = HistoryCodec.Writer()
     var h = History(defaults: try Defaults.decode(Spec.file("defaults.json")))

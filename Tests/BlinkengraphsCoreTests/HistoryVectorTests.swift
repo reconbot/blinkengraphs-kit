@@ -52,7 +52,7 @@ private func expectPoints(_ got: [GraphPoint], _ want: [PointJSON], _ name: Stri
     }
 }
 
-private let g = 2  // max_timeout_ms 1000 in every vector
+private let g = 2  // timeout_ms 1000 in every vector
 private let steps = [300, 3600, 86_400]
 
 private func written(now: Int) -> @Sendable (Int, Int) -> Bool {
@@ -93,7 +93,7 @@ private func written(now: Int) -> @Sendable (Int, Int) -> Bool {
     for k in f.kill {
         #expect(Pause.afterKill(newestAt: k.newest_at, launch: k.launch, settle: k.settle_s) == k.expected.pause, "\(k.name)")
     }
-    let key = HistoryKey(link: Link(interface: "en0", gateway: nil), probe: Probe(target: "1.1.1.1", protocol: "icmp"))
+    let key = HistoryKey(link: Link(interface: "en0", gateway: nil), probe: probe("icmp://1.1.1.1"))
     for r in f.retention {
         var h = History(levels: [.init(step: 300, rows: 288)], rawSeconds: r.raw_s, g: g)
         for at in r.ats { h.record(key, RawResult(at: at, rttMs: 1)) }
@@ -106,7 +106,7 @@ private func written(now: Int) -> @Sendable (Int, Int) -> Bool {
     struct Check: Decodable { var now: Int; var rows: [RowJSON]; var paused: [PausedJSON] }
     struct F: Decodable { var results: [ResultJSON]; var pauses: [PauseJSON]; var step_s: Int; var checks: [Check] }
     let f = try file("rows", as: F.self)
-    let key = HistoryKey(link: Link(interface: "en0", gateway: nil), probe: Probe(target: "1.1.1.1", protocol: "icmp"))
+    let key = HistoryKey(link: Link(interface: "en0", gateway: nil), probe: probe("icmp://1.1.1.1"))
     var h = History(levels: [.init(step: f.step_s, rows: 288)], rawSeconds: 7200, g: g)
     for r in f.results { h.record(key, r.raw) }
     for p in f.pauses { h.add(p.pause) }
@@ -199,7 +199,7 @@ private func graphRange(_ id: String) -> GraphRange {
 
 @Test func historyWritesEveryArchiveBeforePruningAfterALongAbsence() {
     // Measured for ten minutes, then away three days: every Archive still gets its Rows.
-    let key = HistoryKey(link: Link(interface: "en0", gateway: nil), probe: Probe(target: "1.1.1.1", protocol: "icmp"))
+    let key = HistoryKey(link: Link(interface: "en0", gateway: nil), probe: probe("icmp://1.1.1.1"))
     var h = History(levels: [.init(step: 300, rows: 288), .init(step: 3600, rows: 168), .init(step: 86_400, rows: 365)],
                     rawSeconds: 7200, g: g)
     let t0 = 1_800_000_000
@@ -217,7 +217,7 @@ private func graphRange(_ id: String) -> GraphRange {
 }
 
 @Test func aWrittenStepIsNeverWrittenAgain() {
-    let key = HistoryKey(link: Link(interface: "en0", gateway: nil), probe: Probe(target: "1.1.1.1", protocol: "icmp"))
+    let key = HistoryKey(link: Link(interface: "en0", gateway: nil), probe: probe("icmp://1.1.1.1"))
     var h = History(levels: [.init(step: 300, rows: 288)], rawSeconds: 7200, g: g)
     h.record(key, RawResult(at: 1_800_000_000, rttMs: 10))
     h.advance(now: 1_800_000_302)
@@ -231,7 +231,7 @@ private func graphRange(_ id: String) -> GraphRange {
 @Test func seededA1RowsBuildEveryArchiveAndTheirGraphs() throws {
     // As demo data does: eight days of A1 Rows with nightly Pauses, then `advance`.
     let defaults = try Defaults.decode(Spec.file("defaults.json"))
-    let key = HistoryKey(link: Link(interface: "en0", gateway: "192.168.1.1"), probe: Probe(target: "1.1.1.1", protocol: "icmp"))
+    let key = HistoryKey(link: Link(interface: "en0", gateway: "192.168.1.1"), probe: probe("icmp://1.1.1.1"))
     var h = History(defaults: defaults)
     let now = 1_800_000_000, last = now / 300 * 300 - 300, first = last - 8 * 86_400
     for m in stride(from: first, through: last, by: 300) where !(1...6).contains((m / 3600) % 24) {
@@ -250,4 +250,53 @@ private func graphRange(_ id: String) -> GraphRange {
     #expect(week.contains { $0.state == .value && $0.value == 12 && abs(($0.loss ?? 0) - 1.0 / 3) < 1e-9 })
     #expect(all.contains { $0.state == .value })
     #expect(Graph.summary(.sevenDays, now: now, source: src, aggregate: .max).value == 12)
+}
+
+private struct LaunchFile: Decodable {
+    struct Record: Decodable { var at: Int }
+    struct Case: Decodable { var name: String; var records: [Record]; var launch: Double; var settleS: Double; var expected: Pause?
+        enum CodingKeys: String, CodingKey { case name, records, launch, settleS = "settle_s", expected } }
+    var cases: [Case]
+}
+
+/// spec rules/history.md, "Pauses" and "Raw": the Pause a launch finds.
+@Test func launchVectors() throws {
+    let file = try JSONDecoder().decode(LaunchFile.self, from: Spec.file("vectors/history/launch.json"))
+    for c in file.cases {
+        #expect(Pause.atLaunch(newestAt: c.records.map(\.at).max(), launch: c.launch, settle: c.settleS) == c.expected, "\(c.name)")
+    }
+}
+
+private struct LinkSettleFile: Decodable {
+    struct Round: Decodable { var start: Double; var end: Double }
+    struct Case: Decodable { var name: String; var changes: [Double]; var rounds: [Round]; var settleS: Double; var expected: [Int]
+        enum CodingKeys: String, CodingKey { case name, changes, rounds, settleS = "settle_s", expected } }
+    var cases: [Case]
+}
+
+/// spec rules/history.md, "Link settle", as Monitor applies PathSettle to each Link besides the
+/// default route: a Round records when the Link is ready at its start and still ready at its end.
+@Test func linkSettleVectors() throws {
+    let file = try JSONDecoder().decode(LinkSettleFile.self, from: Spec.file("vectors/history/link-settle.json"))
+    let wifi = Link(interface: "en0", gateway: "192.168.1.1")
+    for c in file.cases {
+        var settle = PathSettle(quiet: c.settleS)
+        var pending = c.changes.sorted()
+        func report(through t: Double) {
+            while let next = pending.first, next <= t {
+                pending.removeFirst()
+                // Each change is a different Gateway, as a Link that appears or changes.
+                settle.report(.init(link: Link(interface: wifi.interface, gateway: "10.0.0.\(Int(next) % 250)"),
+                                    up: true, ipv4: true, ipv6: false), at: next)
+            }
+        }
+        var recorded: [Int] = []
+        for r in c.rounds {
+            report(through: r.start)
+            let readyAtStart = settle.ready(at: r.start)
+            report(through: r.end)
+            if readyAtStart && settle.ready(at: r.end) { recorded.append(Int(r.start.rounded(.down))) }
+        }
+        #expect(recorded == c.expected, "\(c.name)")
+    }
 }

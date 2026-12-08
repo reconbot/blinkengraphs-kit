@@ -17,8 +17,8 @@ private func canonical(_ value: Any) throws -> String {
 }
 
 @Test func decodesSharedDefaultsWithAnOverride() throws {
-    let override = Data(#"{"probe_group": {"latency_ms": 2000}, "system_interval_ms": null}"#.utf8)
+    let override = Data(#"{"diagnostics": {"interval_ms": 2000}, "description": null}"#.utf8)
     let d = try Defaults.decode(Spec.file("defaults.json"), override: override)
-    #expect(d.probeGroup.latencyMs == 2000)
-    #expect(d.probeGroup.dnsMs == 1000)
+    #expect(d.diagnostics.intervalMs == 2000)
+    #expect(d.diagnostics.via == "auto")
 }

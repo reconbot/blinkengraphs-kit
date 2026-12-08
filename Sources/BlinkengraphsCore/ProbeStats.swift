@@ -1,15 +1,33 @@
 // rules/probe-stats.md
 import Foundation
 
-/// One Probe result. `rttMs` is nil when no reply arrived before the timeout.
-/// A `denied` Probe produces no result at all.
+/// One Round's result for a network Probe: a success with its RTT, or a failure (a timeout, or
+/// an error such as a failed TLS handshake). A Probe that sends nothing records no result.
 public struct ProbeResult: Codable, Equatable, Sendable {
+    public enum Status: String, Codable, Sendable { case success, failure }
+
     public var at: Double
+    /// Nil on a failure.
     public var rttMs: Double?
+    public var status: Status { rttMs == nil ? .failure : .success }
 
     public init(at: Double, rttMs: Double?) { self.at = at; self.rttMs = rttMs }
 
-    enum CodingKeys: String, CodingKey { case at, rttMs = "rtt_ms" }
+    enum CodingKeys: String, CodingKey { case at, rttMs = "rtt_ms", status }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        at = try c.decode(Double.self, forKey: .at)
+        let status = try c.decode(Status.self, forKey: .status)
+        rttMs = status == .success ? try c.decode(Double.self, forKey: .rttMs) : nil
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(at, forKey: .at)
+        try c.encode(status, forKey: .status)
+        try c.encodeIfPresent(rttMs, forKey: .rttMs)
+    }
 }
 
 public struct ProbeStats: Codable, Equatable, Sendable {
@@ -28,9 +46,13 @@ public struct ProbeStats: Codable, Equatable, Sendable {
 }
 
 extension ProbeStats {
+    /// `max(recent_window_s, 3 × interval_s)`: a slow Probe's loss rests on more than one Round.
+    public static func windowSeconds(recent: Double, interval: Double) -> Double { max(recent, 3 * interval) }
+
     /// A Probe's stats at `now`: its window is the results with `at > now − window_s`, measured
     /// back from now so results from before a Pause age out. Nil when the window is empty.
-    /// The baseline spans every RTT Raw keeps, `at > now − raw_s`.
+    /// `loss` is the share of the window's Rounds that failed. The baseline spans every RTT Raw
+    /// keeps, `at > now − raw_s`.
     public static func of(_ results: [ProbeResult], now: Double, windowSeconds: Double, rawSeconds: Double) -> ProbeStats? {
         let window = results.filter { $0.at > now - windowSeconds && $0.at <= now }
         guard !window.isEmpty else { return nil }
