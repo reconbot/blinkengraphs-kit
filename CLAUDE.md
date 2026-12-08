@@ -4,6 +4,8 @@ The Swift package the iOS and macOS apps share. Product `BlinkengraphsCore`: Pro
 
 The spec repo, reconbot/blinkengraphs, is the authority. It is checked out at `spec/` as a submodule on a release tag; `swift test` runs every vector against this code. Bump the submodule in a PR when the spec releases (spec `docs/sync.md`). An app can test this package against its own spec pin with `BLINKENGRAPHS_SPEC=<path> swift test`.
 
+Run `swift test` locally before pushing; CI is the second check. On Linux with no `swift` on `PATH`, unpack the swift.org release tarball for the distro to `/opt/swift` and add `/opt/swift/usr/bin` to `PATH`.
+
 A rule an app needs starts as a spec PR. A departure one app needs for its normal use (spec ADR 0002) lives in that app, not here.
 
 Project memory lives in the repo: decisions `docs/adr/`. Record learnings there.
