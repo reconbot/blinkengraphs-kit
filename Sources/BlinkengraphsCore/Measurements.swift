@@ -146,10 +146,12 @@ public struct Measurements: Sendable {
 
     /// Measuring resumes at `t`. The Pause ends a settle time later. With no Pause open, as at
     /// launch, the Pause is the launch itself: "not yet started" (CONTEXT.md, Pause).
-    public mutating func resume(at t: Double) {
+    /// After a wake the Wake Delay replaces the settle time.
+    public mutating func resume(at t: Double, after resume: Pause.Resume = .other) {
         let begin = pauseBegan ?? t
         pauseBegan = nil
-        history.add(Pause(begin: begin, end: t + settle))
+        let delay = Pause.delay(after: resume, settle: settle, wakeDelay: Double(defaults.history.wakeDelayS))
+        history.add(Pause(begin: begin, end: t + delay))
     }
 
     /// On launch, the stretch after the newest record restored from disk was a kill; with
