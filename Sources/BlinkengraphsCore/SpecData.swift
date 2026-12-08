@@ -11,10 +11,12 @@ public struct Defaults: Decodable, Sendable {
         }
         public var rawMinutes: Int
         public var recentWindowS: Int
+        /// Desktops only (rules/history.md, "Wake delay").
+        public var wakeDelayS: Int
         /// A1, A2 and A3, finest first (rules/history.md, "Archives").
         public var archives: [ArchiveDefaults]
         enum CodingKeys: String, CodingKey {
-            case rawMinutes = "raw_minutes", recentWindowS = "recent_window_s", archives
+            case rawMinutes = "raw_minutes", recentWindowS = "recent_window_s", wakeDelayS = "wake_delay_s", archives
         }
     }
 

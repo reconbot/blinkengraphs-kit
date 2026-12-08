@@ -267,6 +267,31 @@ private struct LaunchFile: Decodable {
     }
 }
 
+private struct WakeFile: Decodable {
+    struct Record: Decodable { var at: Int }
+    struct Case: Decodable {
+        var name: String; var event: String; var at: Double; var begin: Double?; var atSignIn: Bool?
+        var records: [Record]?; var settleS: Double; var wakeDelayS: Double; var expected: Pause?
+        enum CodingKeys: String, CodingKey {
+            case name, event, at, begin, atSignIn = "at_sign_in", records, settleS = "settle_s", wakeDelayS = "wake_delay_s", expected
+        }
+    }
+    var cases: [Case]
+}
+
+/// spec rules/history.md, "Wake delay".
+@Test func wakeVectors() throws {
+    let file = try JSONDecoder().decode(WakeFile.self, from: Spec.file("vectors/history/wake.json"))
+    for c in file.cases {
+        let wake = c.event == "wake" || (c.event == "launch" && c.atSignIn == true)
+        let delay = Pause.delay(after: wake ? .wake : .other, settle: c.settleS, wakeDelay: c.wakeDelayS)
+        let pause = c.event == "launch"
+            ? Pause.atLaunch(newestAt: c.records?.map(\.at).max(), launch: c.at, settle: delay)
+            : c.begin.map { Pause(begin: $0, end: c.at + delay) }
+        #expect(pause == c.expected, "\(c.name)")
+    }
+}
+
 private struct LinkSettleFile: Decodable {
     struct Round: Decodable { var start: Double; var end: Double }
     struct Case: Decodable { var name: String; var changes: [Double]; var rounds: [Round]; var settleS: Double; var expected: [Int]
