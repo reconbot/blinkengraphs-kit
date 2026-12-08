@@ -1,5 +1,16 @@
 # Changelog
 
+## [3.0.0](https://github.com/reconbot/blinkengraphs-kit/compare/v2.0.0...v3.0.0) (2026-12-08)
+
+
+### ⚠ BREAKING CHANGES
+
+* Probe, Defaults, VerdictInput, Measurements, ReportInput and HistoryKey changed shape; Sample, TargetLayout and Readout are removed.
+
+### Features
+
+* follow spec 10.0.0: one Probe model, Diagnostics by role, Themes ([#5](https://github.com/reconbot/blinkengraphs-kit/issues/5)) ([ac8b8f0](https://github.com/reconbot/blinkengraphs-kit/commit/ac8b8f0301e91e8b5cefb7c3c59d6fe4b9005a78))
+
 ## [2.0.0](https://github.com/reconbot/blinkengraphs-kit/compare/v1.0.0...v2.0.0) (2026-11-23)
 
 
