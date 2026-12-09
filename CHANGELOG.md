@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.0](https://github.com/reconbot/blinkengraphs-kit/compare/v3.0.0...v3.1.0) (2026-12-08)
+
+
+### Features
+
+* follow spec 10.2.0: the Wake Delay ([#8](https://github.com/reconbot/blinkengraphs-kit/issues/8)) ([9bdcc15](https://github.com/reconbot/blinkengraphs-kit/commit/9bdcc15057167b30a3e04271ebf37a890a14e0b1))
+
 ## [3.0.0](https://github.com/reconbot/blinkengraphs-kit/compare/v2.0.0...v3.0.0) (2026-12-08)
 
 
