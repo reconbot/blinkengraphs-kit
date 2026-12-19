@@ -234,7 +234,7 @@ private let vpn = Link(interface: "utun4", gateway: nil)
     #expect(m.episodes.list.map(\.open) == [false])
 }
 
-@Test func aLocalSeriesIsRecordedOnTheCurrentLinkOutsideAPause() throws {
+@Test func aLocalSeriesIsRecordedUnderTheLocalLinkOutsideAPause() throws {
     var m = try measurements()
     let net = probe("net://auto")
     // #expect can't call a mutating method, so each result is taken first.
@@ -244,6 +244,7 @@ private let vpn = Link(interface: "utun4", gateway: nil)
     // The launch Pause runs to t0 + 2.
     let paused = m.recordLocal(net, series: "down", value: 1, at: t0 + 1)
     #expect(recorded && !notItsSeries && !notLocal && !paused)
-    let key = HistoryKey(link: wifi, probe: net, series: "down")
+    // Under Link.local, not the current Link, so changing networks keeps one series.
+    let key = HistoryKey(link: .local, probe: net, series: "down")
     #expect(m.history.results(key, after: Int(t0), through: Int(t0) + 10).map(\.rttMs) == [1_250_000.5])
 }
