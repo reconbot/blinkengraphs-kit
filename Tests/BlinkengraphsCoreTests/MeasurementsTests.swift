@@ -233,3 +233,15 @@ private let vpn = Link(interface: "utun4", gateway: nil)
     m.judge(now: t0 + 10, clock: 10)
     #expect(m.episodes.list.map(\.open) == [false])
 }
+
+@Test func aLocalSeriesIsRecordedOnTheCurrentLinkOutsideAPause() throws {
+    var m = try measurements()
+    let net = probe("net://auto")
+    #expect(m.recordLocal(net, series: "down", value: 1_250_000.5, at: t0 + 3))
+    #expect(!m.recordLocal(net, series: "latency", value: 1, at: t0 + 3))
+    #expect(!m.recordLocal(cloudflare, series: "latency", value: 1, at: t0 + 3))
+    // The launch Pause runs to t0 + 2.
+    #expect(!m.recordLocal(net, series: "down", value: 1, at: t0 + 1))
+    let key = HistoryKey(link: wifi, probe: net, series: "down")
+    #expect(m.history.results(key, after: Int(t0), through: Int(t0) + 10).map(\.rttMs) == [1_250_000.5])
+}

@@ -125,3 +125,35 @@ private func history() -> History {
         _ = h.newestAt
     }
 }
+
+@Test func aLocalValueKeepsItsFractionAndSize() {
+    let net = HistoryKey(link: wifi, probe: probe("net://auto"), series: "down")
+    let records: [HistoryRecord] = [
+        .result(net, RawResult(at: t0, rttMs: 12_345_678.5)),
+        .result(net, RawResult(at: t0 + 1, rttMs: 0.25)),
+        .result(key, RawResult(at: t0 + 1, rttMs: 65_535)),
+    ]
+    var w = HistoryCodec.Writer()
+    #expect(HistoryCodec.decode(w.encode(records)) == records)
+    // A whole number below 65 535 still takes the 9-byte record.
+    #expect(w.encode([.result(net, RawResult(at: t0 + 2, rttMs: 9))]).count == 9)
+    #expect(w.encode([.result(net, RawResult(at: t0 + 2, rttMs: 9.5))]).count == 15)
+}
+
+@Test func theStoreKeepsRecordsAndEpisodesAcrossALaunch() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("store-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let net = HistoryKey(link: wifi, probe: probe("net://auto"), series: "up")
+    let records: [HistoryRecord] = [.route(at: t0, link: wifi), .result(net, RawResult(at: t0, rttMs: 1_500_000.5))]
+    let episode = Episode(rule: .paging, domain: .localLoad, severity: .warn, headline: "Paging heavily: 5.0 MB/s from disk",
+                          start: t0, end: t0 + 9, open: true, link: "en0")
+    let first = HistoryStore(directory: dir)
+    _ = await first.load()
+    await first.append(records, now: t0)
+    await first.saveEpisodes([episode])
+    await first.finishLoad()
+
+    let next = HistoryStore(directory: dir)
+    #expect(await next.load() == records)
+    #expect(await next.loadEpisodes() == [episode])
+}

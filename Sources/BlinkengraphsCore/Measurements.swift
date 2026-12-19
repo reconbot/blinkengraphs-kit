@@ -207,6 +207,17 @@ public struct Measurements: Sendable {
     /// reports nothing, so the last successful one stands.
     public mutating func setLast(_ details: ProbeDetails, of probe: Probe) { last[probe] = details }
 
+    /// Records one value of a local Probe's series, such as `cpu://#busy`, on the current Link,
+    /// unless a Pause covers `at`. Returns whether it recorded. The platform maps its Metrics
+    /// to series (spec rules/probe.md, "Schemes"); a series the scheme doesn't yield is refused.
+    @discardableResult
+    public mutating func recordLocal(_ probe: Probe, series: String, value: Double, at: Double) -> Bool {
+        guard probe.scheme.isLocal, probe.scheme.series.contains(series), value.isFinite, !paused(at: at) else { return false }
+        history.record(HistoryKey(link: link, probe: probe, series: series),
+                       RawResult(at: Int(at.rounded(.down)), rttMs: value))
+        return true
+    }
+
     public mutating func setUploadPeak(_ bps: Double) { uploadPeakBps = bps }
 
     /// The TTLs the next sweep of `probe` sends on the current Link (rules/hop-trace.md).

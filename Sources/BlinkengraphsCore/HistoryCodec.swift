@@ -2,15 +2,19 @@ import Foundation
 
 /// History records as bytes, for the app's files. One file is a sequence of records, each a tag
 /// byte and a fixed or length-prefixed payload, little-endian. Keys and Links are defined once
-/// per file, then named by number, so a result costs 9 bytes. A record cut short by a kill ends
-/// the file: everything before it is read.
+/// per file, then named by number, so a result costs 9 bytes. A value that isn't a whole
+/// number below 65 535, such as a local Probe's byte rate, takes a 15-byte value record. A
+/// record cut short by a kill ends the file: everything before it is read.
 public enum HistoryCodec {
     enum Tag: UInt8 {
-        case key = 1, link = 2, result = 3, pause = 4, mark = 5, route = 6, row = 7, paused = 8, written = 9
+        case key = 1, link = 2, result = 3, pause = 4, mark = 5, route = 6, row = 7, paused = 8, written = 9, value = 10
     }
 
     /// RTTs are whole milliseconds (spec rules/probe-stats.md); this one means lost.
     static let lost: UInt16 = .max
+
+    /// Whether `v` round-trips through a 9-byte result record.
+    static func fitsResult(_ v: Double) -> Bool { v >= 0 && v < Double(lost) && v == v.rounded() }
 
     /// Encodes records for one file; keeps the key and Link numbers it has defined there.
     public struct Writer: Sendable {
@@ -29,8 +33,12 @@ public enum HistoryCodec {
             switch r {
             case .result(let key, let result):
                 let id = keyID(key, &out)
-                out.tag(.result); out.u16(id); out.u32(result.at)
-                out.u16(result.rttMs.map { UInt16(min(max($0.rounded(), 0), Double(HistoryCodec.lost - 1))) } ?? HistoryCodec.lost)
+                if let v = result.rttMs, !HistoryCodec.fitsResult(v) {
+                    out.tag(.value); out.u16(id); out.u32(result.at); out.f64(v)
+                } else {
+                    out.tag(.result); out.u16(id); out.u32(result.at)
+                    out.u16(result.rttMs.map { UInt16($0) } ?? HistoryCodec.lost)
+                }
             case .pause(let p):
                 out.tag(.pause); out.f64(p.begin); out.f64(p.end)
             case .mark(let at):
@@ -104,6 +112,9 @@ public enum HistoryCodec {
             case .result:
                 guard let id = u16(), let at = u32(), let rtt = u16(), let key = keys[id] else { return nil }
                 return .result(key, RawResult(at: at, rttMs: rtt == HistoryCodec.lost ? nil : Double(rtt)))
+            case .value:
+                guard let id = u16(), let at = u32(), let v = f64(), v.isFinite, let key = keys[id] else { return nil }
+                return .result(key, RawResult(at: at, rttMs: v))
             case .pause:
                 // Only damaged bytes hold a non-finite time, and History turns times into Ints.
                 guard let b = f64(), let e = f64(), b.isFinite, e.isFinite else { return nil }
