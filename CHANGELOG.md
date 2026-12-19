@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.2.0](https://github.com/reconbot/blinkengraphs-kit/compare/v4.1.0...v4.2.0) (2026-12-19)
+
+
+### Features
+
+* HistoryStore and local series in History, for the macOS Panel ([#14](https://github.com/reconbot/blinkengraphs-kit/issues/14)) ([ee59133](https://github.com/reconbot/blinkengraphs-kit/commit/ee59133aef65986f41b826ca20ea7085ae31e36d))
+
 ## [4.1.0](https://github.com/reconbot/blinkengraphs-kit/compare/v4.0.0...v4.1.0) (2026-12-19)
 
 
