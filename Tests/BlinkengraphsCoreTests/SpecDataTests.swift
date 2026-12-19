@@ -108,3 +108,9 @@ private func shipped() throws -> [Data] {
     #expect(throws: Theme.Refusal.format) { try catalog.add(file("next", format: 3)) }
     #expect(throws: Theme.Refusal.format) { try catalog.add(Data("{}".utf8)) }
 }
+
+@Test func dnsRecordTypesByNameAndNumber() {
+    #expect(DNSRecord.code("AAAA") == 28)
+    #expect(DNSRecord.code("TYPE65") == 65)
+    #expect(DNSRecord.code("BOGUS") == nil)
+}
