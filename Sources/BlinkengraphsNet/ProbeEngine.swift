@@ -66,6 +66,10 @@ public final class ProbeEngine {
     @ObservationIgnored private var measurements: Measurements
     @ObservationIgnored private let store: HistoryStore
     @ObservationIgnored private var loaded = false
+    /// Started and loaded: path reports apply now. Before that they wait in `pending`, since the
+    /// app may start its watchers while History is still loading.
+    @ObservationIgnored private var measuring = false
+    @ObservationIgnored private var pending: (route: RoutePath?, links: [LinkKind: LinkPath?]) = (nil, [:])
     /// How often History reaches disk while measuring; the spec allows at most 10 s.
     public static let saveEvery: Duration = .seconds(5)
     @ObservationIgnored private var namesRequested: Set<String> = []
@@ -114,6 +118,8 @@ public final class ProbeEngine {
     public var running: Bool { !tasks.isEmpty }
 
     /// Launch, or a return from the background. The first call loads History from disk first.
+    /// Start the path watchers after this: a report from before it is applied once loading ends,
+    /// as is any report that arrives while the engine is stopped.
     public func start() {
         guard tasks.isEmpty else { return }
         guard loaded else {
@@ -133,6 +139,11 @@ public final class ProbeEngine {
         resolved = [:]
         linkPaths = [:]
         linkSettles = [:]
+        measuring = true
+        let waiting = pending
+        pending = (nil, [:])
+        if let r = waiting.route { apply(r) }
+        for (kind, l) in waiting.links { apply(kind, l) }
 
         // Probes sharing an interval share a Round; a Hop Trace and a Public Address run their own.
         let network = schedule.filter { !$0.probe.scheme.isLocal }
@@ -173,6 +184,7 @@ public final class ProbeEngine {
     public func stop() -> Task<Void, Never> {
         tasks.forEach { $0.cancel() }
         tasks = []
+        measuring = false
         let now = Date().timeIntervalSince1970
         measurements.pause(at: now)
         measurements.mark(at: now)
@@ -194,6 +206,7 @@ public final class ProbeEngine {
 
     /// The default route changed, or the watcher's first report.
     public func apply(_ state: RoutePath) {
+        guard measuring else { return pending.route = state }
         route = state
         let at = Date().timeIntervalSince1970
         settle.report(.init(link: state.link, up: state.satisfied, ipv4: state.ipv4, ipv6: state.ipv6), at: at)
@@ -210,6 +223,7 @@ public final class ProbeEngine {
 
     /// One kind's working Link, or nil when that kind has none.
     public func apply(_ kind: LinkKind, _ l: LinkPath?) {
+        guard measuring else { return pending.links[kind] = .some(l) }
         linkPaths[kind] = l
         var settle = linkSettles[kind] ?? PathSettle(quiet: 1)
         if let l {
