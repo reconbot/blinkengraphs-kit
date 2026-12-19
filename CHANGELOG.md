@@ -1,5 +1,16 @@
 # Changelog
 
+## [4.0.0](https://github.com/reconbot/blinkengraphs-kit/compare/v3.1.0...v4.0.0) (2026-12-19)
+
+
+### ⚠ BREAKING CHANGES
+
+* Finding gains rule, headlines change, and Defaults requires the verdict key from spec 13.
+
+### Features
+
+* follow spec 13.2.0: Settling, Episodes and headlines that name URLs ([#10](https://github.com/reconbot/blinkengraphs-kit/issues/10)) ([73c05e3](https://github.com/reconbot/blinkengraphs-kit/commit/73c05e32eee6a526f67a25fb34615625d45c2994))
+
 ## [3.1.0](https://github.com/reconbot/blinkengraphs-kit/compare/v3.0.0...v3.1.0) (2026-12-08)
 
 
