@@ -213,7 +213,7 @@ public struct Measurements: Sendable {
     @discardableResult
     public mutating func recordLocal(_ probe: Probe, series: String, value: Double, at: Double) -> Bool {
         guard probe.scheme.isLocal, probe.scheme.series.contains(series), value.isFinite, !paused(at: at) else { return false }
-        history.record(HistoryKey(link: link, probe: probe, series: series),
+        history.record(HistoryKey(link: .local, probe: probe, series: series),
                        RawResult(at: Int(at.rounded(.down)), rttMs: value))
         return true
     }

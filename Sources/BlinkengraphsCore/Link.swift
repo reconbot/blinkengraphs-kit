@@ -11,4 +11,8 @@ public struct Link: Hashable, Sendable, Codable {
         self.interface = interface
         self.gateway = gateway
     }
+
+    /// The one key local series (`cpu://`, `memory://`, `disk://`, `net://`) are kept under:
+    /// they measure the machine, so a move between networks must not split their graphs.
+    public static let local = Link(interface: "local", gateway: nil)
 }
