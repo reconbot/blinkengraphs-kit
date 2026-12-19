@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.5.0](https://github.com/reconbot/blinkengraphs-kit/compare/v4.4.0...v4.5.0) (2026-12-19)
+
+
+### Features
+
+* ProbeEngine takes a desktop's local details, upload peak and wake resume, and shows Episodes ([#21](https://github.com/reconbot/blinkengraphs-kit/issues/21)) ([56ac75e](https://github.com/reconbot/blinkengraphs-kit/commit/56ac75e7638627347c2339b0f4d4d9a033e0c716))
+
 ## [4.4.0](https://github.com/reconbot/blinkengraphs-kit/compare/v4.3.0...v4.4.0) (2026-12-19)
 
 
