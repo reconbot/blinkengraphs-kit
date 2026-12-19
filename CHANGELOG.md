@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.1.0](https://github.com/reconbot/blinkengraphs-kit/compare/v4.0.0...v4.1.0) (2026-12-19)
+
+
+### Features
+
+* the spec's Records, for command lines and History exports ([#12](https://github.com/reconbot/blinkengraphs-kit/issues/12)) ([2fff5fe](https://github.com/reconbot/blinkengraphs-kit/commit/2fff5fe7fc80e146c3ba081b0cbee01833363055))
+
 ## [4.0.0](https://github.com/reconbot/blinkengraphs-kit/compare/v3.1.0...v4.0.0) (2026-12-19)
 
 
