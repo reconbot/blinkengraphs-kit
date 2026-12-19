@@ -15,14 +15,34 @@ public enum Severity: String, Codable, Comparable, Sendable {
     public static func < (a: Self, b: Self) -> Bool { a.rank < b.rank }
 }
 
+/// The rule a Finding came from, by its Settling id (spec rules/verdict.md, "Settling").
+/// Declared in the id table's order, which Settling and Episode ties follow.
+public enum Rule: String, Codable, CaseIterable, Comparable, Sendable {
+    case offline, resuming
+    case gatewayUnreachable = "gateway-unreachable", lanUnstable = "lan-unstable"
+    case captivePortal = "captive-portal", ipv6Broken = "ipv6-broken", ipv4Broken = "ipv4-broken"
+    case internetUnreachable = "internet-unreachable", icmpFiltered = "icmp-filtered"
+    case ispLoss = "isp-loss", remoteLoss = "remote-loss", uploadSaturated = "upload-saturated"
+    case dns
+    case cpuPinned = "cpu-pinned", memoryExhausted = "memory-exhausted", paging
+    case diskSaturated = "disk-saturated"
+
+    private var rank: Int { Self.allCases.firstIndex(of: self)! }
+    public static func < (a: Self, b: Self) -> Bool { a.rank < b.rank }
+}
+
 public struct Finding: Codable, Equatable, Sendable {
+    /// Nil only for All clear.
+    public var rule: Rule?
     public var domain: FaultDomain
     public var severity: Severity
     public var headline: String
 
-    public init(domain: FaultDomain, severity: Severity, headline: String) {
-        self.domain = domain; self.severity = severity; self.headline = headline
+    public init(rule: Rule? = nil, domain: FaultDomain, severity: Severity, headline: String) {
+        self.rule = rule; self.domain = domain; self.severity = severity; self.headline = headline
     }
+
+    public static let allClear = Finding(domain: .clear, severity: .ok, headline: "All clear")
 }
 
 /// The details of a Probe's last successful result that the Verdict reads (spec rules/probe.md,
@@ -149,12 +169,12 @@ public enum Verdict {
         var findings: [Finding]
         if !input.pathUp {
             // With no network path, Offline replaces every network and DNS rule.
-            findings = [Finding(domain: .offline, severity: .crit, headline: "No network connection")]
+            findings = [Finding(rule: .offline, domain: .offline, severity: .crit, headline: "No network connection")]
         } else if let via = input.viaMissing {
-            findings = [Finding(domain: .offline, severity: .crit, headline: "\(via) not connected")]
+            findings = [Finding(rule: .offline, domain: .offline, severity: .crit, headline: "\(via) not connected")]
         } else if resuming(input) {
             // Right after a Pause no Probe has stats yet: a resume never reads as a fault.
-            findings = [Finding(domain: .paused, severity: .ok, headline: "Resuming measurements")]
+            findings = [Finding(rule: .resuming, domain: .paused, severity: .ok, headline: "Resuming measurements")]
         } else {
             let network = networkFindings(input)
             // Rule 1 stops every other network rule, the DNS rule included (vector lan-down).
@@ -163,7 +183,7 @@ public enum Verdict {
             findings = network + (lanDown || input.portalSignal ? [] : dnsFindings(input))
         }
         findings += localFindings(input)
-        if findings.isEmpty { return [Finding(domain: .clear, severity: .ok, headline: "All clear")] }
+        if findings.isEmpty { return [.allClear] }
         // Stable: ties keep rule order.
         findings = findings.enumerated()
             .sorted { ($0.element.severity, $0.offset) < ($1.element.severity, $1.offset) }
@@ -175,6 +195,8 @@ public enum Verdict {
     private struct P {
         var role: Role
         var host: String
+        /// The member's URL as written, which headlines name (spec ADR 0006).
+        var url: String
         var stat: ProbeStats
         /// A Gateway or Internet member only counts once it has a baseline or has recorded loss.
         var counts: Bool { stat.baselineMs != nil || stat.loss > 0 }
@@ -182,7 +204,7 @@ public enum Verdict {
 
     private static func members(_ input: VerdictInput, where keep: (Role) -> Bool) -> [P] {
         input.diagnostics.compactMap { m in
-            keep(m.role) ? m.stat.map { P(role: m.role, host: m.url.host, stat: $0) } : nil
+            keep(m.role) ? m.stat.map { P(role: m.role, host: m.url.host, url: m.url.url, stat: $0) } : nil
         }
     }
 
@@ -200,15 +222,15 @@ public enum Verdict {
 
         // 1
         if let g = gatewayLoss, g >= 0.5, internet.allSatisfy({ $0.stat.loss >= 0.5 }) {
-            return [Finding(domain: .lan, severity: .crit, headline: "Gateway unreachable: Wi-Fi or LAN problem")]
+            return [Finding(rule: .gatewayUnreachable, domain: .lan, severity: .crit, headline: "Gateway unreachable: Wi-Fi or LAN problem")]
         }
         // 2
         if let g = gatewayLoss, g >= 0.05 {
-            out.append(Finding(domain: .lan, severity: .warn, headline: "Local network unstable: gateway losing \(pct(g))"))
+            out.append(Finding(rule: .lanUnstable, domain: .lan, severity: .warn, headline: "Local network unstable: gateway losing \(pct(g))"))
         }
         // A sign-in page explains Internet loss; the family rules and rules 3–7 don't run.
         if input.portalSignal {
-            return out + [Finding(domain: .captivePortal, severity: .warn, headline: "Sign-in page is blocking the internet")]
+            return out + [Finding(rule: .captivePortal, domain: .captivePortal, severity: .warn, headline: "Sign-in page is blocking the internet")]
         }
         // One address family down while the other works: say so, then judge only the working one,
         // so a broken IPv6 path never reads as a remote host's problem.
@@ -221,12 +243,12 @@ public enum Verdict {
         let blame: FaultDomain = vpn ? .vpn : .isp
         if !v4.isEmpty && !v6.isEmpty {
             if bestLoss(v6) >= 0.5 && works(v4) {
-                out.append(Finding(domain: blame, severity: .warn, headline: vpn
+                out.append(Finding(rule: .ipv6Broken, domain: blame, severity: .warn, headline: vpn
                     ? "IPv6 broken; IPv4 works: VPN has no IPv6 route"
                     : "IPv6 broken; IPv4 works: ISP or router IPv6 problem"))
                 internet = v4
             } else if bestLoss(v4) >= 0.5 && works(v6) {
-                out.append(Finding(domain: blame, severity: .crit, headline: vpn
+                out.append(Finding(rule: .ipv4Broken, domain: blame, severity: .crit, headline: vpn
                     ? "IPv4 broken; IPv6 works: VPN has no IPv4 route"
                     : "IPv4 broken; IPv6 works: ISP or router IPv4 problem"))
                 internet = v6
@@ -248,31 +270,31 @@ public enum Verdict {
 
         // 3–7: the first that matches wins.
         if best.stat.loss >= 0.5 && vpn {
-            out.append(Finding(domain: .vpn, severity: .crit,
+            out.append(Finding(rule: .internetUnreachable, domain: .vpn, severity: .crit,
                                headline: "Internet unreachable through VPN: VPN or its exit problem"))
         } else if best.stat.loss >= 0.5 {
-            out.append(Finding(domain: .isp, severity: .crit, headline: gateway.isEmpty
+            out.append(Finding(rule: .internetUnreachable, domain: .isp, severity: .crit, headline: gateway.isEmpty
                 ? "Internet unreachable, gateway not measured: ISP or WAN problem"
                 : "Gateway OK, internet unreachable: ISP or WAN problem"))
         } else if !icmp.isEmpty, icmp.allSatisfy({ $0.stat.loss >= 0.5 }), https.contains(where: { $0.stat.loss < 0.05 }) {
             out.append(vpn
-                ? Finding(domain: .vpn, severity: .warn, headline: "ICMP blocked; TCP gets through: VPN filters ping")
-                : Finding(domain: .icmpFiltering, severity: .warn,
+                ? Finding(rule: .icmpFiltered, domain: .vpn, severity: .warn, headline: "ICMP blocked; TCP gets through: VPN filters ping")
+                : Finding(rule: .icmpFiltered, domain: .icmpFiltering, severity: .warn,
                           headline: "ICMP blocked; TCP gets through: something filters ping"))
         } else if worst.stat.loss >= 0.05, internet.allSatisfy({ $0.stat.loss >= 0.05 }) {
             let prefix = gateway.isEmpty ? "" : "Gateway OK, "
-            out.append(Finding(domain: blame, severity: worst.stat.loss >= 0.2 ? .crit : .warn, headline: vpn
-                ? "\(worst.host) losing \(pct(worst.stat.loss)) through VPN: VPN or its exit problem"
-                : "\(prefix)\(worst.host) losing \(pct(worst.stat.loss)): ISP problem"))
+            out.append(Finding(rule: .ispLoss, domain: blame, severity: worst.stat.loss >= 0.2 ? .crit : .warn, headline: vpn
+                ? "\(worst.url) losing \(pct(worst.stat.loss)) through VPN: VPN or its exit problem"
+                : "\(prefix)\(worst.url) losing \(pct(worst.stat.loss)): ISP problem"))
         } else if worst.stat.loss >= 0.05, let good {
-            out.append(Finding(domain: .remote, severity: .warn, headline:
-                "\(worst.host) losing \(pct(worst.stat.loss)), \(good.host) fine: problem is on their side"))
+            out.append(Finding(rule: .remoteLoss, domain: .remote, severity: .warn, headline:
+                "\(worst.url) losing \(pct(worst.stat.loss)), \(good.url) fine: problem is on their side"))
         } else if let up = input.last(.net)?.up, up > 1_000_000, up >= 0.8 * input.uploadPeakBps,
                   let p = internet.first(where: { p in
                       guard let rtt = p.stat.rttMs, let base = p.stat.baselineMs else { return false }
                       return rtt > 3 * base && rtt - base > 30
                   }) {
-            out.append(Finding(domain: .selfSaturation, severity: .warn, headline:
+            out.append(Finding(rule: .uploadSaturated, domain: .selfSaturation, severity: .warn, headline:
                 "Upload saturated (\(bytes(up))/s): \(ms(p.stat.rttMs!)) ms vs \(ms(p.stat.baselineMs!)) ms normal"))
         }
         return out
@@ -285,9 +307,9 @@ public enum Verdict {
             ? "Your DNS server is losing \(pct(system.stat.loss))"
             : "Your DNS server is slow (\(ms(system.stat.rttMs!)) ms)"
         if let direct = members(input, where: { $0 == .directDNS }).first, !bad(direct) {
-            headline += "; \(direct.host) answers fine"
+            headline += "; \(direct.url) answers fine"
         }
-        return [Finding(domain: .dns, severity: .warn, headline: headline)]
+        return [Finding(rule: .dns, domain: .dns, severity: .warn, headline: headline)]
     }
 
     /// spec rules/verdict.md, "Local rules": each reads its member's last successful result.
@@ -295,19 +317,19 @@ public enum Verdict {
     private static func localFindings(_ input: VerdictInput) -> [Finding] {
         var out: [Finding] = []
         if let cpu = input.last(.cpu)?.busy, cpu >= 90 {
-            out.append(Finding(domain: .localLoad, severity: .crit, headline: "CPU pinned at \(whole(cpu))%"))
+            out.append(Finding(rule: .cpuPinned, domain: .localLoad, severity: .crit, headline: "CPU pinned at \(whole(cpu))%"))
         }
         let memory = input.last(.memory)
         if memory?.pressure == .critical {
-            out.append(Finding(domain: .localLoad, severity: .crit, headline: "Memory nearly exhausted"))
+            out.append(Finding(rule: .memoryExhausted, domain: .localLoad, severity: .crit, headline: "Memory nearly exhausted"))
         } else if let rate = memory?.pageIns, rate >= 4_096_000 {
-            out.append(Finding(domain: .localLoad, severity: .warn, headline: "Paging heavily: \(bytes(rate))/s from disk"))
+            out.append(Finding(rule: .paging, domain: .localLoad, severity: .warn, headline: "Paging heavily: \(bytes(rate))/s from disk"))
         }
         // The busiest saturated disk; on a tie, the first listed.
         var worst: ProbeDetails.Disk?
         for d in input.last(.disk)?.disks ?? [] where d.busy >= 90 && d.responseMs >= 50 && d.busy > (worst?.busy ?? -1) { worst = d }
         if let disk = worst {
-            out.append(Finding(domain: .localLoad, severity: .warn,
+            out.append(Finding(rule: .diskSaturated, domain: .localLoad, severity: .warn,
                                headline: "Disk saturated: \(whole(disk.busy))% busy, \(whole(disk.responseMs)) ms response"))
         }
         return out

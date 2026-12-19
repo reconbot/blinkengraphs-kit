@@ -41,7 +41,8 @@ public struct Measurements: Sendable {
 
     /// What the screen and the report show for the current Link.
     public struct Snapshot: Sendable {
-        /// Empty when Diagnostics is off: there is no Verdict then.
+        /// The Verdict shown, after Settling once `judge` has run since the last Pause; the
+        /// rules' own Findings before that. Empty when Diagnostics is off: there is no Verdict then.
         public var findings: [Finding]
         public var diagnosticsOff: Bool
         /// Probes with an empty window have none (rules/probe-stats.md).
@@ -95,6 +96,13 @@ public struct Measurements: Sendable {
     private var pauseBegan: Double?
     /// How long after measuring resumes the network is given to become usable.
     public let settle: Double
+    private var settler = Settler()
+    /// The settled Verdict from the last `judge`; nil during a Pause and until the first run
+    /// after it.
+    private var shown: [Finding]?
+    /// Each rule's stretch in the settled Verdict (spec rules/episodes.md). The platform
+    /// stores them beside Raw and hands them back with `restoreEpisodes`.
+    public private(set) var episodes = Episodes()
 
     /// `history` seeds what was measured before, as demo data does; nil starts empty.
     public init(defaults: Defaults, settle: Double, history: History? = nil) {
@@ -161,6 +169,9 @@ public struct Measurements: Sendable {
         history.setGrace(schedule.map(\.graceSeconds).max() ?? 0)
         pauseBegan = Pause.atLaunch(newestAt: restored.newestAt, launch: launch, settle: 0)?.begin
     }
+
+    /// Episodes read back from disk at launch; one open at a kill closes where it last showed.
+    public mutating func restoreEpisodes(_ stored: [Episode]) { episodes = Episodes(restoring: stored) }
 
     private var pauses: [Pause] {
         history.pauses + (pauseBegan.map { [Pause(begin: $0, end: .infinity)] } ?? [])
@@ -245,11 +256,47 @@ public struct Measurements: Sendable {
     /// Writes the Archive Rows whose steps have ended, and applies retention.
     public mutating func advance(now: Double) {
         history.advance(now: Int(now.rounded(.down)))
+        // Episodes are kept as long as A3 keeps a day (spec rules/episodes.md, "Keeping").
+        if let a3 = defaults.history.archives.last {
+            episodes.retain(after: Int(now.rounded(.down)) - a3.rows * a3.stepS)
+        }
+    }
+
+    // MARK: - Settling
+
+    /// Runs the rules and settles them: once each Diagnostics interval while measuring
+    /// (spec rules/verdict.md, "Settling"). `clock` is seconds on a clock that only moves
+    /// forward, so a wall-clock change can't stretch or cut a hold; `now` is Unix seconds, for
+    /// Episodes. During a Pause, or with Diagnostics off, every run and held Finding ends.
+    public mutating func judge(now: Double, clock: Double) {
+        guard diagnostics.enabled, !paused(at: now) else {
+            settler.reset()
+            if shown != nil { episodes.pause() }
+            shown = nil
+            return
+        }
+        let firing = rulesFindings(now: now)
+        let settled = settler.settle(at: clock, findings: firing, timing: defaults.verdict)
+        shown = settled
+        episodes.observe(at: Int(now.rounded(.down)), shown: settled, link: link.interface)
     }
 
     // MARK: - Reading
 
     public func snapshot(now: Double) -> Snapshot {
+        var s = rulesSnapshot(now: now)
+        if let shown, !s.diagnosticsOff, !s.paused {
+            s.findings = shown
+            if !s.links.isEmpty { s.links[0].findings = shown }
+        }
+        return s
+    }
+
+    private func rulesFindings(now: Double) -> [Finding] { rulesSnapshot(now: now).findings }
+
+    /// The snapshot with the rules' own Findings for this moment, before Settling. Other Links'
+    /// Findings stay unsettled: only the default-route Link's Verdict is shown and kept.
+    private func rulesSnapshot(now: Double) -> Snapshot {
         let windowS = Double(defaults.history.recentWindowS)
         let (stats, window) = stats(on: link, now: now)
         let since = history.pauses.last.flatMap { $0.end <= now ? now - $0.end : nil }

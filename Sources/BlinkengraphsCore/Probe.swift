@@ -20,7 +20,7 @@ public struct Probe: Hashable, Sendable {
         /// `loss` (spec rules/probe.md, "Options").
         public var series: [String] {
             switch self {
-            case .cpu: ["busy", "kernel", "run_queue"]
+            case .cpu: ["busy"]
             case .memory: ["pressure", "commit", "page_ins"]
             case .disk: ["busy", "response_ms"]
             case .net: ["down", "up", "errors", "discards"]

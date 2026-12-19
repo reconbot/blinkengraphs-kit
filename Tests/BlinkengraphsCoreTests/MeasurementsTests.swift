@@ -78,7 +78,7 @@ extension Measurements {
     // Pre-pause results have aged out of the window: no stats, and no fault.
     let early = m.snapshot(now: t0 + 603)
     #expect(early.stats.isEmpty)
-    #expect(early.findings == [Finding(domain: .paused, severity: .ok, headline: "Resuming measurements")])
+    #expect(early.findings.map(\.unruled) == [Finding(domain: .paused, severity: .ok, headline: "Resuming measurements")])
     m.commit(at: t0 + 603, [(gateway, .success(ms: 3)), (cloudflare, .success(ms: 12))])
     #expect(m.snapshot(now: t0 + 604).findings.first?.domain == .clear)
 }
@@ -211,4 +211,25 @@ private let vpn = Link(interface: "utun4", gateway: nil)
     m.commit(at: t0 + 3, on: vpn, [(cloudflare, .failure)])
     // Gateway and Internet both down: the LAN, not the tunnel.
     #expect(m.snapshot(now: t0 + 4).findings.first?.headline == "Gateway unreachable: Wi-Fi or LAN problem")
+}
+
+@Test func theVerdictShowsAFaultOnlyOnceItSustainsAndKeepsItAsAnEpisode() throws {
+    var m = try measurements()
+    m.setLast(ProbeDetails(busy: 95), of: probe("cpu://"))
+    func second(_ s: Int) {
+        let t = t0 + Double(s)
+        m.commit(at: t, [(gateway, .success(ms: 3)), (cloudflare, .success(ms: 12))])
+        m.judge(now: t + 0.9, clock: Double(s))
+    }
+    for s in 3...7 { second(s) }
+    #expect(m.snapshot(now: t0 + 7.9).findings.map(\.rule) == [nil])
+    // Fired since 3; sustain_s is 5.
+    second(8)
+    #expect(m.snapshot(now: t0 + 8.9).findings.map(\.rule) == [.cpuPinned])
+    #expect(m.episodes.list.map(\.rule) == [.cpuPinned])
+    #expect(m.episodes.list.first?.open == true)
+
+    m.pause(at: t0 + 9.5)
+    m.judge(now: t0 + 10, clock: 10)
+    #expect(m.episodes.list.map(\.open) == [false])
 }

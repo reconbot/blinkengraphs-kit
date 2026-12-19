@@ -42,7 +42,9 @@ private struct NormalizeFile: Decodable {
     #expect(ProbeEntry(url: probe("icmp://1.1.1.1")).graphed == ["latency", "loss"])
     #expect(ProbeEntry(url: probe("dns://1.1.1.1")).graphed.isEmpty)
     #expect(ProbeEntry(url: probe("public://ip4")).graphed.isEmpty)
-    #expect(ProbeEntry(url: probe("cpu://")).metered == ["busy", "kernel", "run_queue"])
+    #expect(ProbeEntry(url: probe("cpu://")).metered == ["busy"])
+    // spec 11 dropped `kernel` and `run_queue`; a config naming them still loads.
+    #expect(ProbeEntry(url: probe("cpu://"), graph: ["busy", "kernel"]).graphed == ["busy"])
     #expect(ProbeEntry(url: probe("icmp://1.1.1.1")).metered.isEmpty)
     #expect(ProbeEntry(url: probe("icmp://1.1.1.1")).name == "1.1.1.1")
     #expect(ProbeEntry(url: probe("icmp://1.1.1.1"), label: "Cloudflare").name == "Cloudflare")
