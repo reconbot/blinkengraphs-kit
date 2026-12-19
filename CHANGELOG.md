@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.4.0](https://github.com/reconbot/blinkengraphs-kit/compare/v4.3.0...v4.4.0) (2026-12-19)
+
+
+### Features
+
+* ProbeEngine, the Probe scheduler both Apple apps run ([#18](https://github.com/reconbot/blinkengraphs-kit/issues/18)) ([3c59a17](https://github.com/reconbot/blinkengraphs-kit/commit/3c59a1763f22c6bc882ccfd3bff991919500470f))
+
 ## [4.3.0](https://github.com/reconbot/blinkengraphs-kit/compare/v4.2.0...v4.3.0) (2026-12-19)
 
 
