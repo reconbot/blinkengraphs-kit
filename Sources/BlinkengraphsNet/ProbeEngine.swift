@@ -62,6 +62,8 @@ public final class ProbeEngine {
     @ObservationIgnored public var measuresLink: @MainActor (LinkKind) -> Bool = { _ in true }
 
     public var history: History { measurements.history }
+    /// Each rule's stretch in the settled Verdict, for Recent events (spec rules/episodes.md).
+    public var episodes: Episodes { measurements.episodes }
 
     @ObservationIgnored private var measurements: Measurements
     @ObservationIgnored private let store: HistoryStore
@@ -119,20 +121,21 @@ public final class ProbeEngine {
 
     /// Launch, or a return from the background. The first call loads History from disk first.
     /// Start the path watchers after this: a report from before it is applied once loading ends,
-    /// as is any report that arrives while the engine is stopped.
-    public func start() {
+    /// as is any report that arrives while the engine is stopped. `after` is `.wake` when a desktop
+    /// woke from sleep or launched at sign-in (spec rules/history.md, "Pauses").
+    public func start(after resume: Pause.Resume = .other) {
         guard tasks.isEmpty else { return }
         guard loaded else {
             tasks.append(Task { [weak self] in
                 await self?.load()
                 guard let self, !Task.isCancelled else { return }
                 self.tasks = []
-                self.start()
+                self.start(after: resume)
             })
             return
         }
         // The Pause ends a settle time from now.
-        measurements.resume(at: Date().timeIntervalSince1970)
+        measurements.resume(at: Date().timeIntervalSince1970, after: resume)
         // The path may have changed while we were away; wait for the watcher's first report.
         settle.reset()
         pathSeen = false
@@ -202,6 +205,16 @@ public final class ProbeEngine {
     @discardableResult
     public func recordLocal(_ probe: Probe, series: String, value: Double, at: Double) -> Bool {
         measurements.recordLocal(probe, series: series, value: value, at: at)
+    }
+
+    /// A local Probe's latest reading, for the Verdict's evidence (the busiest process, the disk).
+    public func setLast(_ details: ProbeDetails, of probe: Probe) {
+        measurements.setLast(details, of: probe)
+    }
+
+    /// The fastest upload the app has seen, for the upload-saturation rule.
+    public func setUploadPeak(_ bps: Double) {
+        measurements.setUploadPeak(bps)
     }
 
     /// The default route changed, or the watcher's first report.
