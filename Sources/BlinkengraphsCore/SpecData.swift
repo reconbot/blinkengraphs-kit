@@ -70,12 +70,14 @@ public struct Defaults: Decodable, Sendable {
     /// The latency a Probe's card shows until the user picks one (rules/probe-stats.md, "Shown latency").
     public var readoutAggregate: Aggregate
     public var publicAddress: PublicAddressDefaults
+    /// rules/verdict.md, "Settling"
+    public var verdict: SettlingTiming
 
     enum CodingKeys: String, CodingKey {
         case diagnostics, probeGroups = "probe_groups", history, hopTrace = "hop_trace"
         case maxTimeoutMs = "max_timeout_ms", dnsQueryName = "dns_query_name", systemDNSDomain = "system_dns_domain"
         case appearance, theme, graphAggregate = "graph_aggregate", readoutAggregate = "readout_aggregate"
-        case publicAddress = "public_address"
+        case publicAddress = "public_address", verdict
     }
 
     public var probeConfig: ProbeConfig { ProbeConfig(diagnostics: diagnostics, groups: probeGroups) }

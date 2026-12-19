@@ -8,7 +8,20 @@ struct VerdictVector: Decodable {
 
 @Test func verdictVectors() throws {
     for (name, v) in try Spec.vectors("verdict", as: VerdictVector.self) {
-        #expect(Verdict.evaluate(v.input) == v.expected, "\(name)")
+        // The rules vectors leave out each Finding's rule id; Settling's carry it.
+        #expect(Verdict.evaluate(v.input).map(\.unruled) == v.expected, "\(name)")
+    }
+}
+
+extension Finding {
+    var unruled: Finding { Finding(domain: domain, severity: severity, headline: headline) }
+}
+
+@Test func everyFindingButAllClearNamesItsRule() throws {
+    for (name, v) in try Spec.vectors("verdict", as: VerdictVector.self) {
+        for f in Verdict.evaluate(v.input) {
+            #expect((f.rule == nil) == (f == .allClear), "\(name): \(f.headline)")
+        }
     }
 }
 

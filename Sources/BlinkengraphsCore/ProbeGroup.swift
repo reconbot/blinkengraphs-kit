@@ -26,11 +26,14 @@ public struct ProbeEntry: Codable, Equatable, Sendable {
     /// The name the Panel shows: the label, else the URL's host.
     public var name: String { label ?? (url.host.isEmpty ? url.scheme.rawValue : url.host) }
     /// Local Probes draw every Metric; network Probes latency and loss, except `dns` and `public`.
+    /// A series the Probe doesn't yield is dropped, so an old config naming one still loads.
     public var graphed: [String] {
-        graph ?? (url.scheme == .dns || url.scheme == .public ? [] : url.scheme.series)
+        graph.map(yielded) ?? (url.scheme == .dns || url.scheme == .public ? [] : url.scheme.series)
     }
     /// Local Probes put every Metric on a Meter; network Probes none unless set.
-    public var metered: [String] { meter ?? (url.scheme.isLocal ? url.scheme.series : []) }
+    public var metered: [String] { meter.map(yielded) ?? (url.scheme.isLocal ? url.scheme.series : []) }
+
+    private func yielded(_ names: [String]) -> [String] { names.filter { url.scheme.series.contains($0) } }
 }
 
 /// What the Verdict reads a Diagnostics member as (spec rules/probe-group.md, "Diagnostics").
