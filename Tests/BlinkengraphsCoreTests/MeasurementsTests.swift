@@ -237,11 +237,13 @@ private let vpn = Link(interface: "utun4", gateway: nil)
 @Test func aLocalSeriesIsRecordedOnTheCurrentLinkOutsideAPause() throws {
     var m = try measurements()
     let net = probe("net://auto")
-    #expect(m.recordLocal(net, series: "down", value: 1_250_000.5, at: t0 + 3))
-    #expect(!m.recordLocal(net, series: "latency", value: 1, at: t0 + 3))
-    #expect(!m.recordLocal(cloudflare, series: "latency", value: 1, at: t0 + 3))
+    // #expect can't call a mutating method, so each result is taken first.
+    let recorded = m.recordLocal(net, series: "down", value: 1_250_000.5, at: t0 + 3)
+    let notItsSeries = m.recordLocal(net, series: "latency", value: 1, at: t0 + 3)
+    let notLocal = m.recordLocal(cloudflare, series: "latency", value: 1, at: t0 + 3)
     // The launch Pause runs to t0 + 2.
-    #expect(!m.recordLocal(net, series: "down", value: 1, at: t0 + 1))
+    let paused = m.recordLocal(net, series: "down", value: 1, at: t0 + 1)
+    #expect(recorded && !notItsSeries && !notLocal && !paused)
     let key = HistoryKey(link: wifi, probe: net, series: "down")
     #expect(m.history.results(key, after: Int(t0), through: Int(t0) + 10).map(\.rttMs) == [1_250_000.5])
 }
