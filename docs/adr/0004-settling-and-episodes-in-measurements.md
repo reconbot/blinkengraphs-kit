@@ -16,4 +16,4 @@ Spec 11 to 13.2 add Settling ([`rules/verdict.md`](https://github.com/reconbot/b
 
 - `Finding` gains `rule`, nil only for All clear; `Defaults` requires `verdict`, so this release needs spec 13.2.0 or later.
 - Headlines name a member's URL, not its host: a breaking change for anything matching headline text.
-- The spec's Records (`rules/records.md`) are not here yet. A command line or export needs them; they come with the first app that writes them.
+- The spec's Records (`rules/records.md`) are `Record` and its four kinds. A Verdict record carries the settled Verdict, as `snapshot` gives it.
