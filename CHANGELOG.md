@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.3.0](https://github.com/reconbot/blinkengraphs-kit/compare/v4.2.0...v4.3.0) (2026-12-19)
+
+
+### Features
+
+* BlinkengraphsNet, the Probe sockets and lookups both Apple apps share ([#16](https://github.com/reconbot/blinkengraphs-kit/issues/16)) ([8442174](https://github.com/reconbot/blinkengraphs-kit/commit/8442174e19ddc4d1a73810516578d3ef8da057f1))
+
 ## [4.2.0](https://github.com/reconbot/blinkengraphs-kit/compare/v4.1.0...v4.2.0) (2026-12-19)
 
 
