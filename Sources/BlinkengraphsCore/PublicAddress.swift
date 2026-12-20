@@ -69,7 +69,7 @@ public enum PublicAddress {
 
     private static func ntop<T>(_ family: Int32, _ addr: inout T, _ size: Int) -> String? {
         var buffer = [CChar](repeating: 0, count: size)
-        guard inet_ntop(family, &addr, &buffer, socklen_t(size)) != nil else { return nil }
-        return String(cString: buffer)
+        guard withUnsafePointer(to: &addr, { inet_ntop(family, $0, &buffer, socklen_t(size)) }) != nil else { return nil }
+        return String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 }
