@@ -214,7 +214,7 @@ public enum Sockets {
         guard var a = Address(ip, port: 0) else { return nil }
         var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
         let rc = a.withSockaddr { getnameinfo($0, $1, &host, socklen_t(host.count), nil, 0, NI_NAMEREQD) }
-        return rc == 0 ? String(cString: host) : nil
+        return rc == 0 ? String(nulTerminated: host) : nil
     }
 
     private static func send(_ fd: Int32, _ bytes: [UInt8], to dst: Address) -> Bool {
@@ -296,7 +296,7 @@ struct Address: Equatable {
                 }
             }
         }
-        return String(cString: text)
+        return String(nulTerminated: text)
     }
 
     /// Same IP, ignoring port and the rest of the struct.
@@ -311,3 +311,11 @@ extension Duration {
     }
 }
 #endif
+
+extension String {
+    /// A C string from a fixed buffer, read up to its first NUL. `String(cString:)` on an array
+    /// is deprecated since Swift 6.2.
+    init(nulTerminated buffer: [CChar]) {
+        self = String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+    }
+}
