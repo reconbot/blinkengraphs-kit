@@ -1,6 +1,6 @@
 # blinkengraphs-kit
 
-The Swift package shared by the [iOS](https://github.com/reconbot/blinkengraphs-ios) and [macOS](https://github.com/reconbot/blinkengraphs-mac) apps: the [spec](https://github.com/reconbot/blinkengraphs)'s rules in Swift, verified by its vectors.
+The Swift package shared by the [iOS and tvOS](https://github.com/reconbot/blinkengraphs-ios) and [macOS](https://github.com/reconbot/blinkengraphs-mac) apps: the [spec](https://github.com/reconbot/blinkengraphs)'s rules in Swift, verified by its vectors.
 
 ## Use
 
@@ -18,7 +18,7 @@ swift test                                   # against the pinned spec
 BLINKENGRAPHS_SPEC=../spec swift test        # against another spec checkout
 ```
 
-Runs on macOS and Linux (Swift 6).
+Runs on macOS and Linux (Swift 6). Builds for iOS 18, tvOS 18 and macOS 15.
 
 ## Repositories
 

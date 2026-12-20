@@ -32,3 +32,14 @@ jobs:
         with:
           submodules: true
       - run: swift test
+
+  build-apple:
+    # swift test covers macOS only; this compiles BlinkengraphsNet against the device SDKs the apps ship on.
+    name: Builds for ${{ matrix.platform }}
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        platform: [iOS, tvOS]
+    steps:
+      - uses: actions/checkout@v5
+      - run: xcodebuild build -scheme BlinkengraphsKit-Package -destination "generic/platform=${{ matrix.platform }}" CODE_SIGNING_ALLOWED=NO
