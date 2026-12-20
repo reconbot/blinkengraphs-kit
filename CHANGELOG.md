@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.6.0](https://github.com/reconbot/blinkengraphs-kit/compare/v4.5.0...v4.6.0) (2026-12-20)
+
+
+### Features
+
+* support tvOS 18 ([#24](https://github.com/reconbot/blinkengraphs-kit/issues/24)) ([4c8cbf6](https://github.com/reconbot/blinkengraphs-kit/commit/4c8cbf696e2eaa65ff9c6cc27f97d7bc6c5ac455))
+
 ## [4.5.0](https://github.com/reconbot/blinkengraphs-kit/compare/v4.4.0...v4.5.0) (2026-12-19)
 
 
