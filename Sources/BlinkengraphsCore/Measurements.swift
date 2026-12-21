@@ -60,6 +60,8 @@ public struct Measurements: Sendable {
         /// Every active Link, the default-route one first: its own stats and Findings, for the
         /// Networks strip. The Verdict above speaks for the default-route Link only.
         public var links: [LinkState] = []
+        /// The rules as the Verdict checked them, before Settling; empty when Diagnostics is off.
+        public var walk: [RuleStep] = []
     }
 
     /// One active Link's state, judged on its own Probes.
@@ -335,7 +337,7 @@ public struct Measurements: Sendable {
         return Snapshot(findings: findings, diagnosticsOff: !on, stats: stats, notSent: notSent,
                         hops: (traces[link] ?? [:]).filter { traced.contains($0.key) }.mapValues(\.table),
                         window: window, captivePortal: on && input.portalSignal, publicAddress: publicAddress,
-                        paused: isPaused, now: now, links: links)
+                        paused: isPaused, now: now, links: links, walk: on ? Verdict.walk(input) : [])
     }
 
     /// The Verdict's input: the Diagnostics members it reads, in role order. A network member
