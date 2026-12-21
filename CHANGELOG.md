@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.8.0](https://github.com/reconbot/blinkengraphs-kit/compare/v4.7.0...v4.8.0) (2026-12-21)
+
+
+### Features
+
+* Verdict.walk lists each rule as the Verdict checked it ([#29](https://github.com/reconbot/blinkengraphs-kit/issues/29)) ([f71aee6](https://github.com/reconbot/blinkengraphs-kit/commit/f71aee67e5a468ba470c3de028e9c22255d1f1a9))
+
 ## [4.7.0](https://github.com/reconbot/blinkengraphs-kit/compare/v4.6.0...v4.7.0) (2026-12-21)
 
 
