@@ -1,5 +1,17 @@
 # Changelog
 
+## [4.7.0](https://github.com/reconbot/blinkengraphs-kit/compare/v4.6.0...v4.7.0) (2026-12-21)
+
+
+### Features
+
+* PathLine, the Path's stops from Diagnostics (spec 13.5.0) ([#28](https://github.com/reconbot/blinkengraphs-kit/issues/28)) ([9216eea](https://github.com/reconbot/blinkengraphs-kit/commit/9216eea28d5f5346520fa85730b546601e9c5bf5))
+
+
+### Bug Fixes
+
+* replace deprecated String(cString:) on buffers ([#26](https://github.com/reconbot/blinkengraphs-kit/issues/26)) ([006717d](https://github.com/reconbot/blinkengraphs-kit/commit/006717db65919bc11ba76dd6cca6396a689f58f2))
+
 ## [4.6.0](https://github.com/reconbot/blinkengraphs-kit/compare/v4.5.0...v4.6.0) (2026-12-20)
 
 
