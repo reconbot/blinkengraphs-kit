@@ -12,13 +12,20 @@ public struct RuleStep: Equatable, Sendable {
         case fired
     }
 
+    /// A Diagnostics member the rule reads, for the Panel to draw under it.
+    public struct Read: Equatable, Sendable {
+        public var role: Role
+        public var probe: Probe
+        public init(role: Role, probe: Probe) { self.role = role; self.probe = probe }
+    }
+
     public var outcome: Outcome
     public var check: String
     public var detail: String
-    /// The Diagnostics members the rule reads, in role order, for the Panel to draw under it.
-    public var reads: [Role]
+    /// In role order.
+    public var reads: [Read]
 
-    public init(_ outcome: Outcome, _ check: String, _ detail: String, reads: [Role] = []) {
+    public init(_ outcome: Outcome, _ check: String, _ detail: String, reads: [Read] = []) {
         self.outcome = outcome; self.check = check; self.detail = detail; self.reads = reads
     }
 }
@@ -39,10 +46,10 @@ extension Verdict {
             if network(input, &w) { dns(input, &w) }
         }
         local(input, &w)
-        let present = input.diagnostics.map(\.role)
         return w.steps.map { s in
             var s = s
-            s.reads = reads(s.check).filter(present.contains)
+            let roles = reads(s.check)
+            s.reads = input.diagnostics.filter { roles.contains($0.role) }.map { RuleStep.Read(role: $0.role, probe: $0.url) }
             return s
         }
     }

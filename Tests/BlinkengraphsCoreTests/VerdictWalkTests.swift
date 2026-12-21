@@ -46,10 +46,10 @@ private func check(_ rule: Rule) -> String {
     ])
     #expect(walk.allSatisfy { $0.outcome != .fired })
     #expect(walk[1].detail == "icmp://gateway 0% lost, best Internet 0%; both at 50% or more is a LAN fault")
-    #expect(walk[1].reads == [.gateway])
-    #expect(walk[5].reads == [.icmpIP4])
+    #expect(walk[1].reads.map(\.role) == [.gateway])
+    #expect(walk[5].reads.map(\.role) == [.icmpIP4])
     #expect(walk[10].detail == "dns://system 0% lost, 20 ms; bad at 30% lost or over 250 ms")
     #expect(walk[11].detail == "23% busy; 90% or more is pinned")
-    #expect(walk[11].reads == [.cpu])
+    #expect(walk[11].reads.map(\.role) == [.cpu])
     #expect(walk[12].outcome == .skipped)
 }
