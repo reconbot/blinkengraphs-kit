@@ -1,5 +1,16 @@
 # Changelog
 
+## [5.0.0](https://github.com/reconbot/blinkengraphs-kit/compare/v4.8.0...v5.0.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* HopTrace.record(_:) is now record(sweep:), which takes one sweep's results.
+
+### Features
+
+* latency graph data for each Hop ([#31](https://github.com/reconbot/blinkengraphs-kit/issues/31)) ([9f36cb7](https://github.com/reconbot/blinkengraphs-kit/commit/9f36cb7076b302adcf3b04308ebc1c918553d788))
+
 ## [4.8.0](https://github.com/reconbot/blinkengraphs-kit/compare/v4.7.0...v4.8.0) (2026-12-21)
 
 
