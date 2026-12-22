@@ -23,13 +23,18 @@ public struct HopRow: Codable, Equatable, Sendable {
     public var bestMs: Double?
     public var avgMs: Double?
     public var worstMs: Double?
+    /// The latency graph: one entry per sweep, oldest first, nil where this hop timed out or
+    /// wasn't sent to, so every row's entries line up (spec rules/hop-trace.md, "Latency graph").
+    public var rtts: [Double?] = []
 
     public init(ttl: Int, addr: String?, sent: Int, loss: Double,
-                lastMs: Double?, bestMs: Double?, avgMs: Double?, worstMs: Double?) {
+                lastMs: Double?, bestMs: Double?, avgMs: Double?, worstMs: Double?, rtts: [Double?] = []) {
         self.ttl = ttl; self.addr = addr; self.sent = sent; self.loss = loss
         self.lastMs = lastMs; self.bestMs = bestMs; self.avgMs = avgMs; self.worstMs = worstMs
+        self.rtts = rtts
     }
 
+    // `rtts` is left out: it is for drawing, and hop-table vectors don't carry it.
     enum CodingKeys: String, CodingKey {
         case ttl, addr, sent, loss
         case lastMs = "last_ms", bestMs = "best_ms", avgMs = "avg_ms", worstMs = "worst_ms"
@@ -39,22 +44,35 @@ public struct HopRow: Codable, Equatable, Sendable {
 /// Recording half of a Hop Trace: per-TTL results and the hop table.
 /// Sweeping (sending the Probes) is platform code.
 public struct HopTrace: Sendable {
-    private struct Hop: Sendable { var addr: String?; var results: [HopResult] = [] }
+    private struct Hop: Sendable {
+        var addr: String?
+        var results: [(sweep: Int, result: HopResult)] = []
+    }
 
     public let hopWindow: Int
     private var hops: [Int: Hop] = [:]
+    private var sweeps = 0
 
     public init(hopWindow: Int) { self.hopWindow = hopWindow }
 
     /// The lowest TTL at which the Target answered, once known.
     public var pathLength: Int? {
-        hops.filter { $0.value.results.contains(where: \.reached) }.keys.min()
+        hops.filter { $0.value.results.contains(where: \.result.reached) }.keys.min()
     }
 
-    public mutating func record(_ r: HopResult) {
+    /// One sweep's results, in any order. An empty sweep sent nothing and isn't counted.
+    public mutating func record(sweep: [HopResult]) {
+        guard !sweep.isEmpty else { return }
+        sweeps += 1
+        // Highest TTL first: past the host every TTL is `reached`, and the lowest reached one,
+        // recorded last, prunes the rows above it.
+        for r in sweep.sorted(by: { $0.ttl > $1.ttl }) { record(r) }
+    }
+
+    private mutating func record(_ r: HopResult) {
         var hop = hops[r.ttl] ?? Hop()
         if let addr = r.addr { hop.addr = addr }
-        hop.results.append(r)
+        hop.results.append((sweeps, r))
         if hop.results.count > hopWindow { hop.results.removeFirst(hop.results.count - hopWindow) }
         hops[r.ttl] = hop
         if r.reached { hops = hops.filter { $0.key <= r.ttl } }
@@ -89,6 +107,26 @@ public struct HopTrace: Sendable {
         return out
     }
 
+    /// The top of the one scale every graph in the table shares, in ms, from 0
+    /// (spec rules/hop-trace.md, "Latency graph").
+    public static func latencyTop(_ rows: [HopRow]) -> Double {
+        GraphScale.niceCeiling(max(rows.flatMap(\.rtts).compactMap { $0 }.max() ?? 1, 1))
+    }
+
+    /// `rtts` cut where the graph's line breaks: runs of consecutive replies as (sweep index,
+    /// RTT). A run of one is a dot.
+    public static func latencyRuns(_ rtts: [Double?]) -> [[(sweep: Int, ms: Double)]] {
+        var out: [[(sweep: Int, ms: Double)]] = []
+        var broken = true
+        for (i, rtt) in rtts.enumerated() {
+            guard let rtt else { broken = true; continue }
+            if broken { out.append([]) }
+            out[out.count - 1].append((i, rtt))
+            broken = false
+        }
+        return out
+    }
+
     /// A sweep as its `trace://` Probe's Round: the host's RTT when it answered, nil (a
     /// failure) when it didn't. The lowest TTL that reached it is the path's end.
     public static func roundRTT(_ sweep: [HopResult]) -> Double? {
@@ -96,18 +134,24 @@ public struct HopTrace: Sendable {
     }
 
     public var table: [HopRow] {
-        hops.keys.sorted().map { ttl in
+        let drawn = min(sweeps, hopWindow)
+        return hops.keys.sorted().map { ttl in
             let hop = hops[ttl]!
-            let replies = hop.results.compactMap(\.rttMs)
+            let replies = hop.results.compactMap(\.result.rttMs)
+            var rtts = [Double?](repeating: nil, count: drawn)
+            for (sweep, result) in hop.results where sweep > sweeps - drawn {
+                rtts[sweep - (sweeps - drawn) - 1] = result.rttMs
+            }
             return HopRow(
                 ttl: ttl,
                 addr: hop.addr,
                 sent: hop.results.count,
                 loss: hop.results.isEmpty ? 0 : 1 - Double(replies.count) / Double(hop.results.count),
-                lastMs: hop.results.last?.rttMs,
+                lastMs: hop.results.last?.result.rttMs,
                 bestMs: replies.min(),
                 avgMs: replies.isEmpty ? nil : replies.reduce(0, +) / Double(replies.count),
-                worstMs: replies.max()
+                worstMs: replies.max(),
+                rtts: rtts
             )
         }
     }
