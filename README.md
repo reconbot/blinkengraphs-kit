@@ -42,3 +42,7 @@ Runs on macOS and Linux (Swift 6). Builds for iOS 18, tvOS 18 and macOS 15.
 | [blinkengraphs-kit](https://github.com/reconbot/blinkengraphs-kit) | Swift package the Apple apps share |
 
 A Linux command line is planned.
+
+## License
+
+[MIT](LICENSE)
