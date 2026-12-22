@@ -240,12 +240,11 @@ public struct Measurements: Sendable {
         }
         guard !Pause.cuts(start: start, end: end, pauses) else { return false }
         var trace = traces[link]?[probe] ?? HopTrace(hopWindow: defaults.hopTrace.hopWindow)
-        // Highest TTL first: past the host every TTL is `reached`, and the lowest reached one,
-        // recorded last, prunes the rows above it.
-        for var r in results.sorted(by: { $0.ttl > $1.ttl }) {
+        trace.record(sweep: results.map { r in
+            var r = r
             r.rttMs = r.rttMs.map(RTT.recorded)
-            trace.record(r)
-        }
+            return r
+        })
         traces[link, default: [:]][probe] = trace
         let outcome = HopTrace.roundRTT(results).map { Outcome.success(ms: $0) } ?? .failure
         return commit(Round(start: start, end: end, link: link, probe: probe, outcome: outcome))

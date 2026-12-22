@@ -10,7 +10,7 @@ struct HopTraceVector: Decodable {
 @Test func hopTraceVectors() throws {
     for (name, v) in try Spec.vectors("hop-trace", as: HopTraceVector.self) {
         var trace = HopTrace(hopWindow: v.hop_window)
-        for tick in v.ticks { for r in tick { trace.record(r) } }
+        for tick in v.ticks { trace.record(sweep: tick) }
         let table = trace.table
         #expect(table.count == v.expected.count, "\(name) row count")
         for (got, want) in zip(table, v.expected) {
@@ -22,6 +22,36 @@ struct HopTraceVector: Decodable {
             #expect(close(got.worstMs, want.worstMs), "\(name) ttl \(want.ttl) worst")
         }
     }
+}
+
+private struct HopLatencyVector: Decodable {
+    struct Drawn: Decodable, Equatable { var ttl: Int; var rtts: [Double?] }
+    let hop_window: Int
+    let ticks: [[HopResult]]
+    let expected: [Drawn]
+}
+
+/// spec rules/hop-trace.md, "Latency graph".
+@Test func hopLatencyVectors() throws {
+    for (name, v) in try Spec.vectors("hop-latency", as: HopLatencyVector.self) {
+        var trace = HopTrace(hopWindow: v.hop_window)
+        for tick in v.ticks { trace.record(sweep: tick) }
+        #expect(trace.table.map { HopLatencyVector.Drawn(ttl: $0.ttl, rtts: $0.rtts) } == v.expected, "\(name)")
+    }
+}
+
+@Test func theLatencyLineBreaksWhereAReplyIsMissing() {
+    let runs = HopTrace.latencyRuns([nil, 5, 6, nil, 7])
+    #expect(runs.map { $0.map(\.sweep) } == [[1, 2], [4]])
+    #expect(runs.map { $0.map(\.ms) } == [[5, 6], [7]])
+}
+
+@Test func everyHopSharesOneLatencyScale() {
+    func row(_ ttl: Int, _ rtts: [Double?]) -> HopRow {
+        HopRow(ttl: ttl, addr: "10.0.0.\(ttl)", sent: 2, loss: 0, lastMs: nil, bestMs: nil, avgMs: nil, worstMs: nil, rtts: rtts)
+    }
+    #expect(HopTrace.latencyTop([row(1, [2, nil]), row(2, [5, 38])]) == 50)
+    #expect(HopTrace.latencyTop([]) == 1)
 }
 
 private struct HopDisplayVector: Decodable {

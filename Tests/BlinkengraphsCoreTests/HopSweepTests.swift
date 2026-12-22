@@ -17,13 +17,13 @@ import BlinkengraphsCore
     #expect(plan.ttls(at: 31, pathLength: 9) == 1...9)
 }
 
-@Test func fullSweepRecordedHighestTtlFirstKeepsThePathLength() {
+@Test func aFullSweepKeepsThePathLength() {
     // Past the Target (TTL 3), every TTL is answered by the Target itself.
     var trace = HopTrace(hopWindow: 60)
-    for ttl in (1...30).reversed() {
+    trace.record(sweep: (1...30).map { ttl in
         let reached = ttl >= 3
-        trace.record(HopResult(ttl: ttl, addr: reached ? "1.1.1.1" : "10.0.0.\(ttl)", rttMs: 1, reached: reached))
-    }
+        return HopResult(ttl: ttl, addr: reached ? "1.1.1.1" : "10.0.0.\(ttl)", rttMs: 1, reached: reached)
+    })
     #expect(trace.pathLength == 3)
     #expect(trace.table.map(\.ttl) == [1, 2, 3])
 }
