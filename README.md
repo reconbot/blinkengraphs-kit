@@ -1,11 +1,22 @@
-# blinkengraphs-kit
+<p align="center"><img src="https://raw.githubusercontent.com/reconbot/blinkengraphs/main/brand/icon.svg" width="96" height="96" alt="blinkengraphs icon: three bars in blue, green and light blue"></p>
 
-The Swift package shared by the [iOS and tvOS](https://github.com/reconbot/blinkengraphs-ios) and [macOS](https://github.com/reconbot/blinkengraphs-mac) apps: the [spec](https://github.com/reconbot/blinkengraphs)'s rules in Swift, verified by its vectors.
+<h1 align="center">blinkengraphs-kit</h1>
+
+<p align="center">The Swift package behind blinkengraphs on Mac, iPhone, iPad and Apple TV.</p>
+
+**Looking for the app?** [Download blinkengraphs](https://github.com/reconbot/blinkengraphs#download). It tells you whether a slow connection is your computer, your Wi-Fi or your internet provider.
+
+This repository is for developers. It implements the [spec](https://github.com/reconbot/blinkengraphs)'s rules in Swift, verified by the spec's test vectors, for the [iOS and tvOS](https://github.com/reconbot/blinkengraphs-ios) and [macOS](https://github.com/reconbot/blinkengraphs-mac) apps.
+
+| Product | Contents |
+|---|---|
+| `BlinkengraphsCore` | Probe stats, Hop Trace, Meter scaling, History, defaults and the Verdict. Foundation only, so it also runs on Linux |
+| `BlinkengraphsNet` | The network Probes, their scheduling and lookups on Apple platforms |
 
 ## Use
 
 ```swift
-.package(url: "https://github.com/reconbot/blinkengraphs-kit", exact: "1.0.0"),
+.package(url: "https://github.com/reconbot/blinkengraphs-kit", exact: "5.0.0"), // x-release-please-version
 // target dependency:
 .product(name: "BlinkengraphsCore", package: "blinkengraphs-kit"),
 ```
@@ -24,8 +35,10 @@ Runs on macOS and Linux (Swift 6). Builds for iOS 18, tvOS 18 and macOS 15.
 
 | Repo | Contents |
 |---|---|
-| [blinkengraphs](https://github.com/reconbot/blinkengraphs) | Landing page and shared spec |
-| [blinkengraphs-win](https://github.com/reconbot/blinkengraphs-win) | Windows 11 app (Rust) |
-| [blinkengraphs-mac](https://github.com/reconbot/blinkengraphs-mac) | macOS menu bar app (planned) |
-| [blinkengraphs-ios](https://github.com/reconbot/blinkengraphs-ios) | iOS network diagnosis app |
-| [blinkengraphs-kit](https://github.com/reconbot/blinkengraphs-kit) | Swift package shared by the iOS and macOS apps |
+| [blinkengraphs](https://github.com/reconbot/blinkengraphs) | Start here: what it is, downloads, and the shared spec |
+| [blinkengraphs-win](https://github.com/reconbot/blinkengraphs-win) | Windows 11 app and command line (Rust) |
+| [blinkengraphs-mac](https://github.com/reconbot/blinkengraphs-mac) | macOS menu bar app and command line (Swift) |
+| [blinkengraphs-ios](https://github.com/reconbot/blinkengraphs-ios) | iPhone, iPad and Apple TV app (Swift) |
+| [blinkengraphs-kit](https://github.com/reconbot/blinkengraphs-kit) | Swift package the Apple apps share |
+
+A Linux command line is planned.
