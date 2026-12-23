@@ -25,6 +25,14 @@ extension Measurements {
     }
 }
 
+extension Measurements {
+    /// The snapshot once what fires at `now` has fired long enough to show.
+    fileprivate mutating func settled(now: Double) -> Snapshot {
+        judgeSettled(now: now)
+        return snapshot(now: now)
+    }
+}
+
 @Test func resultsBelongToTheLinkTheyWereSentOn() throws {
     var m = try measurements()
     m.setPath(link: cell, up: true, viaVPN: false)
@@ -70,23 +78,79 @@ extension Measurements {
     #expect(m.history.pauses.last == Pause(begin: t0 + 10.5, end: t0 + 102))
 }
 
-@Test func afterAPauseTheVerdictSaysResumingUntilStatsArrive() throws {
+@Test func resumingEndsWithThePauseAndNeverStandsBesideResults() throws {
     var m = try measurements()
     m.commit(at: t0 + 3, [(gateway, .success(ms: 3)), (cloudflare, .success(ms: 12))])
     m.pause(at: t0 + 10)
+    #expect(m.snapshot(now: t0 + 11).findings.map(\.headline) == ["Resuming measurements"])
     m.resume(at: t0 + 600)
-    // Pre-pause results have aged out of the window: no stats, and no fault.
-    let early = m.snapshot(now: t0 + 603)
-    #expect(early.stats.isEmpty)
-    #expect(early.findings.map(\.unruled) == [Finding(domain: .paused, severity: .ok, headline: "Resuming measurements")])
-    m.commit(at: t0 + 603, [(gateway, .success(ms: 3)), (cloudflare, .success(ms: 12))])
-    #expect(m.snapshot(now: t0 + 604).findings.first?.domain == .clear)
+    #expect(m.snapshot(now: t0 + 601).state == .paused)
+    m.judge(now: t0 + 601, clock: 601)
+    m.judge(now: t0 + 602, clock: 602)
+    #expect(m.snapshot(now: t0 + 602).state == .checking)
+    m.commit(at: t0 + 603, [(cloudflare, .success(ms: 12))])
+    m.judge(now: t0 + 604, clock: 604)
+    #expect(m.snapshot(now: t0 + 604).findings == [.allClear])
 }
 
-@Test func theFirstLaunchIsAPause() throws {
-    let m = try measurements()
+@Test func nothingMeasuredIsNeverAllClear() throws {
+    // Before measuring starts, as while History loads at launch.
+    let unstarted = Measurements(defaults: try Defaults.decode(Spec.file("defaults.json")), settle: 2)
+    #expect(unstarted.snapshot(now: t0).state == .paused)
+    var m = try measurements()
     #expect(m.history.pauses == [Pause(begin: t0, end: t0 + 2)])
-    #expect(m.snapshot(now: t0 + 3).findings.first?.domain == .paused)
+    #expect(m.snapshot(now: t0 + 1).state == .paused)
+    for s in 2...120 {
+        m.commit(at: t0 + Double(s), [(cloudflare, .notSent(.unreachable))])
+        m.judge(now: t0 + Double(s) + 0.9, clock: Double(s))
+        #expect(m.snapshot(now: t0 + Double(s) + 0.9).findings.map(\.headline) == ["Checking the network"])
+    }
+}
+
+@Test func aNewLinkIsCheckedBeforeItIsClear() throws {
+    var m = try measurements()
+    m.commit(at: t0 + 40, [(cloudflare, .success(ms: 12))])
+    m.judge(now: t0 + 41, clock: 41)
+    #expect(m.snapshot(now: t0 + 41).findings == [.allClear])
+    m.setPath(link: cell, up: true, viaVPN: false, at: t0 + 41.5)
+    // At once, before the rules run again.
+    #expect(m.snapshot(now: t0 + 41.5).state == .checking)
+    m.judge(now: t0 + 42, clock: 42)
+    m.commit(at: t0 + 43, on: cell, [(cloudflare, .success(ms: 40))])
+    m.judge(now: t0 + 44, clock: 44)
+    #expect(m.snapshot(now: t0 + 44).findings == [.allClear])
+}
+
+@Test func resultsFromBeforeAnOutageOrAPauseAreNoEvidence() throws {
+    var m = try measurements()
+    m.commit(at: t0 + 3, [(cloudflare, .success(ms: 12))])
+    m.setPath(link: wifi, up: false, viaVPN: false, at: t0 + 5)
+    #expect(m.snapshot(now: t0 + 5).findings.map(\.headline) == ["No network connection"])
+    m.setPath(link: wifi, up: true, viaVPN: false, at: t0 + 8)
+    #expect(m.snapshot(now: t0 + 9).state == .checking)
+    m.commit(at: t0 + 9, [(cloudflare, .success(ms: 12))])
+    #expect(m.snapshot(now: t0 + 10).findings == [.allClear])
+    m.pause(at: t0 + 11)
+    m.resume(at: t0 + 12)
+    #expect(m.snapshot(now: t0 + 14.5).state == .checking)
+}
+
+@Test func totalLossAfterAResumeNeverReadsAllClear() throws {
+    var m = try measurements()
+    var headlines: [String] = []
+    for s in 2...10 {
+        m.commit(at: t0 + Double(s), [(gateway, .success(ms: 3)), (cloudflare, .failure)])
+        m.judge(now: t0 + Double(s) + 0.9, clock: Double(s))
+        headlines.append(m.snapshot(now: t0 + Double(s) + 0.9).findings[0].headline)
+    }
+    #expect(Set(headlines.prefix(5)) == ["Checking the network"])
+    #expect(headlines.last == "Gateway OK, internet unreachable: ISP or WAN problem")
+}
+
+@Test func withNoGatewayOrInternetMemberOnThereIsNothingToWaitFor() throws {
+    var m = try measurements()
+    m.setConfig(try Defaults.decode(Spec.file("defaults.json")).probeConfig, supports: { $0.scheme.isLocal })
+    #expect(m.snapshot(now: t0 + 3).findings == [.allClear])
 }
 
 @Test func aKillLeavesAPauseFromTheNewestRecordToTheSettledLaunch() throws {
@@ -102,7 +166,7 @@ extension Measurements {
     var m = try measurements()
     m.commit(at: t0 + 3, [(gateway, .success(ms: 3)), (cloudflare, .failure),
                           (portal, .success(ms: 40, details: .init(httpStatus: 302, bodyBytes: 1520)))])
-    #expect(m.snapshot(now: t0 + 4).findings.first?.domain == .captivePortal)
+    #expect(m.settled(now: t0 + 4).findings.first?.domain == .captivePortal)
     #expect(m.snapshot(now: t0 + 4).captivePortal)
     // A later empty 204 clears it.
     m.commit(at: t0 + 4, [(portal, .success(ms: 40, details: .init(httpStatus: 204, bodyBytes: 0)))])
@@ -135,7 +199,7 @@ extension Measurements {
     m.setLast(.init(busy: 97), of: probe("cpu://"))
     m.setLast(.init(down: 10, up: 9_000_000), of: probe("net://auto"))
     m.setUploadPeak(10_000_000)
-    #expect(m.snapshot(now: t0 + 3).findings.contains { $0.headline == "CPU pinned at 97%" })
+    #expect(m.settled(now: t0 + 3).findings.contains { $0.headline == "CPU pinned at 97%" })
     // A local Probe's last read outlives a Link change.
     m.setPath(link: cell, up: true, viaVPN: false)
     #expect(m.snapshot(now: t0 + 3).findings.contains { $0.domain == .localLoad })
@@ -196,11 +260,30 @@ private let vpn = Link(interface: "utun4", gateway: nil)
     m.setActiveLinks([wifi, cell])
     m.commit(at: t0 + 3, on: wifi, [(gateway, .success(ms: 3)), (cloudflare, .failure)])
     m.commit(at: t0 + 3, on: cell, [(cloudflare, .success(ms: 40))])
-    let s = m.snapshot(now: t0 + 4)
+    let s = m.settled(now: t0 + 4)
     #expect(s.links.map(\.link) == [wifi, cell])
     #expect(s.links[0].findings.first?.domain == .isp)
     #expect(s.links[1].stats[cloudflare]?.rttMs == 40)
     #expect(s.links[1].findings.first?.domain == .clear)
+}
+
+@Test func theWalkNamesItsProbesBeforeTheirFirstResult() throws {
+    var m = try measurements()
+    let s = m.settled(now: t0 + 4)
+    #expect(s.state == .checking)
+    let evidence = try #require(s.walk.first { $0.id == .evidence })
+    #expect(evidence.outcome == .fired)
+    #expect(evidence.reads.first?.probe == gateway && evidence.reads.contains { $0.probe == cloudflare })
+}
+
+@Test func anotherLinkIsntAllClearWithoutAGatewayOrInternetResult() throws {
+    var m = try measurements()
+    m.setActiveLinks([wifi, cell])
+    m.commit(at: t0 + 3, on: wifi, [(gateway, .success(ms: 3))])
+    m.commit(at: t0 + 3, on: cell, [(probe("dns://system"), .success(ms: 20))])
+    #expect(m.settled(now: t0 + 4).links[1].findings.map(\.domain) == [.checking])
+    m.pause(at: t0 + 5)
+    #expect(m.snapshot(now: t0 + 6).links.map { $0.findings.map(\.domain) } == [[.paused], [.paused]])
 }
 
 @Test func underAVpnTheVerdictTakesTheGatewayOfTheLinkCarryingIt() throws {
@@ -210,7 +293,7 @@ private let vpn = Link(interface: "utun4", gateway: nil)
     m.commit(at: t0 + 3, on: wifi, [(gateway, .failure)])
     m.commit(at: t0 + 3, on: vpn, [(cloudflare, .failure)])
     // Gateway and Internet both down: the LAN, not the tunnel.
-    #expect(m.snapshot(now: t0 + 4).findings.first?.headline == "Gateway unreachable: Wi-Fi or LAN problem")
+    #expect(m.settled(now: t0 + 4).findings.first?.headline == "Gateway unreachable: Wi-Fi or LAN problem")
 }
 
 @Test func theVerdictShowsAFaultOnlyOnceItSustainsAndKeepsItAsAnEpisode() throws {

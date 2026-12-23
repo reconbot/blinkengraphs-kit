@@ -28,6 +28,9 @@ public struct Settler: Sendable {
     /// Ends every run and drops every held Finding: after a Pause, or with Diagnostics off.
     public mutating func reset() { tracks = [:] }
 
+    /// The same for the network and DNS rules alone: the network they judged is gone.
+    public mutating func resetNetwork() { tracks = tracks.filter { $0.key.isLocal } }
+
     /// The Verdict shown at `at`, seconds on a clock that only moves forward, for the rules'
     /// `findings` then.
     public mutating func settle(at: Double, findings: [Finding], timing: SettlingTiming) -> [Finding] {
@@ -40,10 +43,9 @@ public struct Settler: Sendable {
             t.start = start
             t.last = at
             t.finding = f
-            // These report a state of the network, not a rate one lost Round can push past a
-            // threshold, so they don't wait.
-            let atOnce = rule == .offline || rule == .captivePortal || rule == .resuming
-            t.shown = t.shown || atOnce || at - start >= timing.sustainS
+            // A sign-in page is a state of the network, not a rate one lost Round can push past a
+            // threshold, so it doesn't wait.
+            t.shown = t.shown || rule == .captivePortal || at - start >= timing.sustainS
             tracks[rule] = t
         }
         tracks = tracks.filter { rule, t in firing[rule] != nil || (t.shown && at - t.last < timing.holdS) }
@@ -63,12 +65,14 @@ public struct Settler: Sendable {
 }
 
 extension Rule {
+    /// Whether it judges this machine rather than the network (spec rules/verdict.md, "Local rules").
+    var isLocal: Bool { self >= .cpuPinned }
+
     /// The rules this one, showing, keeps from running.
     var stops: [Rule] {
         let network: [Rule] = [.ipv6Broken, .ipv4Broken, .internetUnreachable, .icmpFiltered, .ispLoss,
                                .remoteLoss, .uploadSaturated, .dns]
         switch self {
-        case .offline, .resuming: return [.gatewayUnreachable, .lanUnstable, .captivePortal] + network
         case .gatewayUnreachable: return [.lanUnstable, .captivePortal] + network
         case .captivePortal: return network
         default: return []

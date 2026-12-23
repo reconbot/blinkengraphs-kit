@@ -41,7 +41,13 @@ private func ipv4(from src: [UInt8], _ body: [UInt8]) -> [UInt8] {
     #expect(Array(q[0...1]) == [0xbe, 0xef])
     #expect(Array(q[2...3]) == [0x01, 0x00]) // recursion desired
     #expect(Array(q[4...5]) == [0, 1])
-    #expect(Array(q[12...]) == [10] + Array("cloudflare".utf8) + [3] + Array("com".utf8) + [0, 0, 1, 0, 1])
+    // Typed: one long literal expression took the type checker past its limit.
+    var question: [UInt8] = [10]
+    question += Array("cloudflare".utf8)
+    question += [3]
+    question += Array("com".utf8)
+    question += [0, 0, 1, 0, 1]
+    #expect(Array(q[12...]) == question)
 }
 
 @Test func dnsResponseMatchesIdAndReadsRcode() {

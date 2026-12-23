@@ -38,9 +38,9 @@ public struct Episodes: Sendable {
 
     /// Takes the Verdict shown at `at`, Unix seconds.
     public mutating func observe(at: Int, shown: [Finding], link: String? = nil) {
-        // Resuming and All clear are not faults; Episodes opened in one run go in id order.
+        // Resuming, Checking and All clear are not faults; Episodes opened in one run go in id order.
         let shown = shown.compactMap { f in f.rule.map { ($0, f) } }
-            .filter { $0.0 != .resuming }
+            .filter { $0.0 != .resuming && $0.0 != .checking }
             .sorted { $0.0 < $1.0 }
         for i in list.indices where list[i].open && !shown.contains(where: { $0.0 == list[i].rule }) {
             list[i].open = false

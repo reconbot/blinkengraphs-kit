@@ -1,6 +1,6 @@
 # 4. Settling and Episodes live in Measurements
 
-**Status:** accepted
+**Status:** accepted; ADR 0009 replaces what `snapshot` shows before the first `judge`
 
 Spec 11 to 13.2 add Settling ([`rules/verdict.md`](https://github.com/reconbot/blinkengraphs/blob/main/rules/verdict.md), "Settling") and Episodes ([`rules/episodes.md`](https://github.com/reconbot/blinkengraphs/blob/main/rules/episodes.md)). `Settler` and `Episodes` implement them and pass their vectors on their own. `Measurements` also runs them, so both apps get the same timing without copying it.
 
