@@ -1,5 +1,16 @@
 # Changelog
 
+## [6.0.0](https://github.com/reconbot/blinkengraphs-kit/compare/v5.0.0...v6.0.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* VerdictInput loses pathUp, viaMissing, sincePauseS and windowS; FaultDomain and Rule gain checking; RuleStep has fixed steps with an id and an exit.
+
+### Features
+
+* the Verdict is a state machine over one rule flow ([#34](https://github.com/reconbot/blinkengraphs-kit/issues/34)) ([3342b86](https://github.com/reconbot/blinkengraphs-kit/commit/3342b869c7e220520aeef73474e8f6920d7ad87d))
+
 ## [5.0.0](https://github.com/reconbot/blinkengraphs-kit/compare/v4.8.0...v5.0.0) (2026-12-22)
 
 
