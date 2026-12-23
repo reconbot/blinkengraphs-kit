@@ -43,7 +43,8 @@ public struct VerdictMachine: Sendable {
         public var offline: String?
         public var link: Link
         /// A Gateway or Internet member has a result from this Link since the last Pause ended,
-        /// the Link changed or the path came back; or none of them is on.
+        /// the Link changed or the path came back; or the OS reports a captive network; or none
+        /// of them is on.
         public var evidence: Bool
         public var firing: [Finding]
 

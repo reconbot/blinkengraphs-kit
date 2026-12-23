@@ -341,9 +341,11 @@ public struct Measurements: Sendable {
     private func reading(now: Double) -> Reading {
         let (stats, window) = stats(on: link, now: now)
         var members = self.members(stats)
+        // Set back, the wall clock would put every new Round before `evidenceFrom`.
+        let from = evidenceFrom > now + 1 && !paused(at: now) ? -.infinity : evidenceFrom
         func fresh(_ window: [Probe: [ProbeResult]], _ judges: (Role) -> Bool) -> Bool {
             schedule.contains { s in
-                s.role.map(judges) == true && window[s.probe]?.contains { $0.at >= evidenceFrom } == true
+                s.role.map(judges) == true && window[s.probe]?.contains { $0.at >= from } == true
             }
         }
         var evidence = fresh(window) { $0 == .gateway || $0.isInternet }
@@ -361,7 +363,7 @@ public struct Measurements: Sendable {
         let input = VerdictMachine.Input(
             diagnosticsOn: diagnostics.enabled, paused: !started || paused(at: now),
             offline: pathUp ? viaMissing.map { "\($0) not connected" } : "No network connection",
-            link: link, evidence: evidence || !judged, firing: Verdict.evaluate(rules).filter { $0.rule != nil })
+            link: link, evidence: evidence || !judged || osCaptivePortal, firing: Verdict.evaluate(rules).filter { $0.rule != nil })
         return Reading(stats: stats, window: window, rules: rules, input: input)
     }
 
