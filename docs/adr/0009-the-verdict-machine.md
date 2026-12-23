@@ -9,8 +9,9 @@ Spec 14's [`rules/verdict-state.md`](https://github.com/reconbot/blinkengraphs/b
 - `Snapshot.state` tells the apps what they show. They color by severity only where `state.isVerdict`.
 - `judgeSettled` is for demos and fixtures, which show one moment: it judges as if that moment had lasted `sustain_s`.
 - `Verdict.flow` lists the rules in order, each with its check, what it reads, its Finding and where the walk goes next. `evaluate` and `walk` are two readings of one run; they were two copies of the rules held together by a test.
+- The walk always has the same steps in the same order, each with an id, its exit (next step, DNS, or the Verdict) and whether it was reached, so an app can draw it as a fixed flow chart. A list, as on the Mac, leaves out the steps that weren't reached. `Rule.step` finds the step of a Finding Settling still shows after its step passed.
 
 ## Consequences
 
-- `VerdictInput` loses `pathUp`, `viaMissing`, `sincePauseS` and `windowS`; `FaultDomain` and `Rule` gain `checking`: a breaking release.
+- `VerdictInput` loses `pathUp`, `viaMissing`, `sincePauseS` and `windowS`; `FaultDomain` and `Rule` gain `checking`: a breaking release. `RuleStep` gains steps and loses its public initializer.
 - `Measurements` is Paused until `resume` is called, so a demo or fixture calls it first.

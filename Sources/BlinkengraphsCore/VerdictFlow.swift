@@ -3,13 +3,34 @@
 // two readings of the same run, so they can't disagree.
 import Foundation
 
-/// One rule as the Verdict checked it, with the numbers it compared.
-public struct RuleStep: Equatable, Sendable {
+/// One step of the Verdict's walk, with the numbers it compared. The steps and their order never
+/// change, so an app can draw them as a fixed flow chart and light the way the walk took.
+public struct RuleStep: Equatable, Identifiable, Sendable {
+    public enum ID: Sendable, CaseIterable {
+        case measuring, connection, evidence
+        case gateway, lan, signIn, families
+        case internet, ping, isp, hosts, upload
+        case dns
+        case cpu, memory, disk
+    }
+
+    /// Where the walk goes when the step fires.
+    public enum Exit: Sendable {
+        /// The next step, as when it passes.
+        case next
+        /// Past the other Internet steps, to DNS: they are exclusive, the first to fire decides.
+        case dns
+        /// Straight to the Verdict: nothing more about the network or DNS can be judged.
+        case verdict
+    }
+
     public enum Outcome: Sendable {
         /// Checked, and nothing wrong.
         case passed
-        /// Not checked: an earlier rule decided, or what it needs wasn't measured.
+        /// Not checked: an earlier Internet step decided, or what it needs wasn't measured.
         case skipped
+        /// Not checked: the walk ended before it.
+        case unreached
         /// Checked, and it gave a Finding.
         case fired
     }
@@ -21,14 +42,19 @@ public struct RuleStep: Equatable, Sendable {
         public init(role: Role, probe: Probe) { self.role = role; self.probe = probe }
     }
 
+    public var id: ID
+    public var exit: Exit
     public var outcome: Outcome
     public var check: String
     public var detail: String
     /// In role order.
     public var reads: [Read]
+    /// What it found, when it fired.
+    public var finding: Finding?
 
-    public init(_ outcome: Outcome, _ check: String, _ detail: String, reads: [Read] = []) {
-        self.outcome = outcome; self.check = check; self.detail = detail; self.reads = reads
+    init(_ id: ID, _ check: String, exit: Exit, _ outcome: Outcome, _ detail: String, reads: [Read] = [], finding: Finding? = nil) {
+        self.id = id; self.check = check; self.exit = exit; self.outcome = outcome
+        self.detail = detail; self.reads = reads; self.finding = finding
     }
 }
 
@@ -77,115 +103,129 @@ private struct Facts {
     var worst: Measured { internet.first { m in internet.allSatisfy { m.shown >= $0.shown } }! }
 }
 
-/// Where the walk goes after a rule.
-private enum Next {
-    case nextRule
-    /// Rules 3–7 are exclusive: the rest of them are skipped.
-    case skipInternet
-    /// Nothing more about the network or DNS can be judged.
-    case endNetwork
-}
-
 private struct RuleResult {
     var outcome: RuleStep.Outcome
     var detail: String
     var finding: Finding?
-    var next = Next.nextRule
 
-    static func passed(_ detail: String, _ next: Next = .nextRule) -> Self { .init(outcome: .passed, detail: detail, next: next) }
+    static func passed(_ detail: String) -> Self { .init(outcome: .passed, detail: detail) }
     static func skipped(_ detail: String) -> Self { .init(outcome: .skipped, detail: detail) }
-    static func fired(_ detail: String, _ rule: Rule, _ domain: FaultDomain, _ severity: Severity, _ headline: String,
-                      _ next: Next = .nextRule) -> Self {
+    static func fired(_ detail: String, _ rule: Rule, _ domain: FaultDomain, _ severity: Severity, _ headline: String) -> Self {
         .init(outcome: .fired, detail: detail,
-              finding: Finding(rule: rule, domain: domain, severity: severity, headline: headline), next: next)
+              finding: Finding(rule: rule, domain: domain, severity: severity, headline: headline))
     }
 }
 
 private struct FlowRule: Sendable {
     enum Part: Sendable { case lan, internet, dns, local }
     var part: Part
+    var id: RuleStep.ID
+    var exit: RuleStep.Exit
     var check: String
     var reads: @Sendable (Role) -> Bool
     var judge: @Sendable (inout Facts) -> RuleResult
 
-    init(_ part: Part, _ check: String, reads: @escaping @Sendable (Role) -> Bool,
+    init(_ part: Part, _ id: RuleStep.ID, _ check: String, exit: RuleStep.Exit = .next, reads: @escaping @Sendable (Role) -> Bool,
          _ judge: @escaping @Sendable (inout Facts) -> RuleResult) {
-        self.part = part; self.check = check; self.reads = reads; self.judge = judge
+        self.part = part; self.id = id; self.check = check; self.exit = exit; self.reads = reads; self.judge = judge
     }
 }
 
 extension Verdict {
-    /// Runs the flow once. Rules after the one that ended the network's part aren't walked.
-    static func run(_ input: VerdictInput) -> (findings: [Finding], steps: [RuleStep]) {
+    /// Runs the flow once. With `judged` false the network's rules are left unreached.
+    static func run(_ input: VerdictInput, judged: Bool = true) -> (findings: [Finding], steps: [RuleStep]) {
         var facts = Facts(input)
         var findings: [Finding] = [], steps: [RuleStep] = []
-        var networkEnded = false, internetDecided = false
-        for rule in flow where rule.part == .local || !networkEnded {
-            let result: RuleResult
-            if rule.part == .internet, internetDecided {
-                result = .skipped("an earlier rule decided")
-            } else if rule.part == .internet, facts.internet.isEmpty {
-                result = .skipped("no Internet member measured")
-            } else {
-                result = rule.judge(&facts)
-            }
-            switch result.next {
-            case .nextRule: break
-            case .skipInternet: internetDecided = true
-            case .endNetwork: networkEnded = true
-            }
-            if let f = result.finding { findings.append(f) }
+        var networkEnded = !judged, internetDecided = false
+        for rule in flow {
             let reads = input.diagnostics.filter { rule.reads($0.role) }.map { RuleStep.Read(role: $0.role, probe: $0.url) }
-            steps.append(RuleStep(result.outcome, rule.check, result.detail, reads: reads))
+            func add(_ outcome: RuleStep.Outcome, _ detail: String, _ finding: Finding? = nil) {
+                steps.append(RuleStep(rule.id, rule.check, exit: rule.exit, outcome, detail, reads: reads, finding: finding))
+            }
+            if rule.part != .local, networkEnded {
+                add(.unreached, "an earlier step ended the walk")
+            } else if rule.part == .internet, internetDecided {
+                add(.skipped, "an earlier step decided")
+            } else if rule.part == .internet, facts.internet.isEmpty {
+                add(.skipped, "no Internet member measured")
+            } else {
+                let result = rule.judge(&facts)
+                add(result.outcome, result.detail, result.finding)
+                guard let finding = result.finding else { continue }
+                findings.append(finding)
+                switch rule.exit {
+                case .next: break
+                case .dns: internetDecided = true
+                case .verdict: networkEnded = true
+                }
+            }
         }
         return (findings, steps)
     }
 
-    /// The walk the Panel shows: how the Verdict's state was reached, then each rule in order.
-    /// A rule's step fires exactly where `evaluate` gives its Finding.
+    /// The walk an app shows: how the Verdict's state was reached, then each rule in order. A
+    /// rule's step fires exactly where `evaluate` gives its Finding. Always the same steps, except
+    /// none when Diagnostics is off.
     public static func walk(_ input: VerdictInput, state: VerdictState = .judged, evidence: Bool = true) -> [RuleStep] {
-        let connected = RuleStep(.passed, "Network connection", "the OS reports a usable path")
-        let rules = run(input).steps
-        let local = rules.suffix(flow.filter { $0.part == .local }.count)
+        // Judged only ever follows evidence.
+        let evidence = evidence || state == .judged
+        /// The three steps before the rules; the first to fire leaves the rest unreached.
+        func before(measuring: Bool, connected: Bool) -> [RuleStep] {
+            var ended = false
+            func step(_ id: RuleStep.ID, _ check: String, _ ok: Bool, _ passed: String, _ fired: String) -> RuleStep {
+                if ended { return RuleStep(id, check, exit: .verdict, .unreached, "an earlier step ended the walk") }
+                ended = !ok
+                return RuleStep(id, check, exit: .verdict, ok ? .passed : .fired, ok ? passed : fired, finding: ok ? nil : state.finding)
+            }
+            let offline = if case .offline(let headline) = state { headline } else { "" }
+            return [
+                step(.measuring, "Measurements running", measuring, "Probes are being sent", "not measuring: in a Pause, or one just ended"),
+                step(.connection, "Network connection", connected, "the OS reports a usable path", offline),
+                step(.evidence, "Results to judge", evidence, "a Gateway or Internet Probe has a result",
+                     "no Gateway or Internet Probe has a result yet"),
+            ]
+        }
         switch state {
         case .off: return []
-        case .paused: return [RuleStep(.fired, "Measuring", "not measuring: in a Pause, or one just ended")]
-        case .offline(let headline): return [RuleStep(.fired, "Network connection", headline)] + local
-        case .checking where !evidence:
-            return [connected, RuleStep(.fired, "Measuring", "no Gateway or Internet Probe has a result yet")] + local
-        case .checking, .judged: return [connected] + rules
+        case .paused:
+            let rules = run(input, judged: false).steps.map {
+                RuleStep($0.id, $0.check, exit: $0.exit, .unreached, "an earlier step ended the walk", reads: $0.reads)
+            }
+            return before(measuring: false, connected: false) + rules
+        case .offline: return before(measuring: true, connected: false) + run(input, judged: false).steps
+        case .checking, .judged: return before(measuring: true, connected: true) + run(input, judged: evidence).steps
         }
     }
 
     private static let flow: [FlowRule] = [
         // 1
-        FlowRule(.lan, "Gateway reachable", reads: { $0 == .gateway }) { f in
+        FlowRule(.lan, .gateway, "Gateway reachable", exit: .verdict, reads: { $0 == .gateway }) { f in
             guard !f.gateway.isEmpty else { return .skipped("no Gateway measured") }
             let best = f.bestLoss(f.internet)
             let detail = "\(f.gatewayName) \(pct(f.gatewayLoss)) lost, best Internet \(pct(best)); both at 50% or more is a LAN fault"
             guard f.gatewayLoss >= 0.5, best >= 0.5 else { return .passed(detail) }
-            return .fired(detail, .gatewayUnreachable, .lan, .crit, "Gateway unreachable: Wi-Fi or LAN problem", .endNetwork)
+            return .fired(detail, .gatewayUnreachable, .lan, .crit, "Gateway unreachable: Wi-Fi or LAN problem")
         },
         // 2
-        FlowRule(.lan, "Local network steady", reads: { $0 == .gateway }) { f in
+        FlowRule(.lan, .lan, "Local network steady", reads: { $0 == .gateway }) { f in
             guard !f.gateway.isEmpty else { return .skipped("no Gateway measured") }
             let detail = "\(f.gatewayName) \(pct(f.gatewayLoss)) lost; 5% or more is unstable"
             guard f.gatewayLoss >= 0.05 else { return .passed(detail) }
             return .fired(detail, .lanUnstable, .lan, .warn, "Local network unstable: gateway losing \(pct(f.gatewayLoss))")
         },
         // A sign-in page explains Internet loss and hijacks DNS.
-        FlowRule(.lan, "No sign-in page", reads: { $0 == .captivePortal }) { f in
+        FlowRule(.lan, .signIn, "No sign-in page", exit: .verdict, reads: { $0 == .captivePortal }) { f in
             let detail = f.input.captivePortal
                 ? "the OS reports a captive network"
                 : f.input.last(.captivePortal).map {
                     "plain HTTP answered \($0.httpStatus ?? 204) with \($0.bodyBytes ?? 0) bytes; 204 and 0 means none"
                 } ?? "not measured"
             guard f.input.portalSignal else { return .passed(detail) }
-            return .fired(detail, .captivePortal, .captivePortal, .warn, "Sign-in page is blocking the internet", .endNetwork)
+            return .fired(detail, .captivePortal, .captivePortal, .warn, "Sign-in page is blocking the internet")
         },
         // One address family down while the other works: say so, then judge only the working one,
         // so a broken IPv6 path never reads as a remote host's problem.
-        FlowRule(.lan, "IPv4 and IPv6 both work", reads: \.isInternet) { f in
+        FlowRule(.lan, .families, "IPv4 and IPv6 both work", reads: \.isInternet) { f in
             let v4 = f.internet.filter { $0.role.family == .ip4 }
             let v6 = f.internet.filter { $0.role.family == .ip6 }
             guard !v4.isEmpty, !v6.isEmpty else { return .skipped("only one family measured") }
@@ -207,17 +247,17 @@ extension Verdict {
             return .passed(detail)
         },
         // 3
-        FlowRule(.internet, "Internet reachable", reads: \.isInternet) { f in
+        FlowRule(.internet, .internet, "Internet reachable", exit: .dns, reads: \.isInternet) { f in
             let detail = "best Internet \(f.best.lost); 50% or more is unreachable"
             guard f.best.stat.loss >= 0.5 else { return .passed(detail) }
             return .fired(detail, .internetUnreachable, f.blame, .crit, f.vpn
                 ? "Internet unreachable through VPN: VPN or its exit problem"
                 : f.gateway.isEmpty
                     ? "Internet unreachable, gateway not measured: ISP or WAN problem"
-                    : "Gateway OK, internet unreachable: ISP or WAN problem", .skipInternet)
+                    : "Gateway OK, internet unreachable: ISP or WAN problem")
         },
         // 4
-        FlowRule(.internet, "Ping not filtered", reads: \.isInternet) { f in
+        FlowRule(.internet, .ping, "Ping not filtered", exit: .dns, reads: \.isInternet) { f in
             let icmp = f.internet.filter(\.role.isICMP), https = f.internet.filter { !$0.role.isICMP }
             func names(_ ms: [Measured]) -> String { ms.isEmpty ? "none" : ms.map(\.lost).joined(separator: ", ") }
             let detail = "ICMP: \(names(icmp)); HTTPS: \(names(https))"
@@ -225,30 +265,30 @@ extension Verdict {
             else { return .passed(detail) }
             return .fired(detail, .icmpFiltered, f.vpn ? .vpn : .icmpFiltering, .warn, f.vpn
                 ? "ICMP blocked; TCP gets through: VPN filters ping"
-                : "ICMP blocked; TCP gets through: something filters ping", .skipInternet)
+                : "ICMP blocked; TCP gets through: something filters ping")
         },
         // 5
-        FlowRule(.internet, "ISP not losing packets", reads: \.isInternet) { f in
+        FlowRule(.internet, .isp, "ISP not losing packets", exit: .dns, reads: \.isInternet) { f in
             let worst = f.worst, loss = pct(worst.stat.loss)
             guard worst.stat.loss >= 0.05 else { return .passed("every Internet member under 5% lost") }
             let detail = "worst \(worst.lost); every Internet member at 5% or more blames the ISP"
             guard f.internet.allSatisfy({ $0.stat.loss >= 0.05 }) else { return .passed(detail) }
             return .fired(detail, .ispLoss, f.blame, worst.stat.loss >= 0.2 ? .crit : .warn, f.vpn
                 ? "\(worst.url) losing \(loss) through VPN: VPN or its exit problem"
-                : "\(f.gateway.isEmpty ? "" : "Gateway OK, ")\(worst.url) losing \(loss): ISP problem", .skipInternet)
+                : "\(f.gateway.isEmpty ? "" : "Gateway OK, ")\(worst.url) losing \(loss): ISP problem")
         },
         // 6: compares hosts, not members. ICMP lost to a host whose HTTPS is fine is not that
         // host's problem.
-        FlowRule(.internet, "Every host answers", reads: \.isInternet) { f in
+        FlowRule(.internet, .hosts, "Every host answers", exit: .dns, reads: \.isInternet) { f in
             let worst = f.worst
             guard worst.stat.loss >= 0.05 else { return .passed("every Internet member under 5% lost") }
             guard let good = f.internet.first(where: { $0.stat.loss < 0.05 && $0.host != worst.host })
             else { return .passed("worst \(worst.lost), but no member on another host is fine") }
             return .fired("worst \(worst.lost); \(good.lost) on another host is fine", .remoteLoss, .remote, .warn,
-                          "\(worst.url) losing \(pct(worst.stat.loss)), \(good.url) fine: problem is on their side", .skipInternet)
+                          "\(worst.url) losing \(pct(worst.stat.loss)), \(good.url) fine: problem is on their side")
         },
         // 7
-        FlowRule(.internet, "Upload not saturated", reads: { $0 == .net }) { f in
+        FlowRule(.internet, .upload, "Upload not saturated", reads: { $0 == .net }) { f in
             guard let up = f.input.last(.net)?.up, up > 1_000_000, up >= 0.8 * f.input.uploadPeakBps,
                   let p = f.internet.first(where: { p in
                       guard let rtt = p.stat.rttMs, let base = p.stat.baselineMs else { return false }
@@ -258,7 +298,7 @@ extension Verdict {
             let headline = "Upload saturated (\(bytes(up))/s): \(ms(p.stat.rttMs!)) ms vs \(ms(p.stat.baselineMs!)) ms normal"
             return .fired(headline, .uploadSaturated, .selfSaturation, .warn, headline)
         },
-        FlowRule(.dns, "DNS answers", reads: { $0 == .systemDNS || $0 == .directDNS }) { f in
+        FlowRule(.dns, .dns, "DNS answers", reads: { $0 == .systemDNS || $0 == .directDNS }) { f in
             func bad(_ m: Measured) -> Bool { m.stat.loss >= 0.3 || (m.stat.rttMs ?? 0) > 250 }
             guard let system = f.member(.systemDNS) else { return .skipped("system DNS not measured") }
             let rtt = system.stat.rttMs.map { "\(ms($0)) ms" } ?? "no reply"
@@ -271,13 +311,13 @@ extension Verdict {
             return .fired(detail, .dns, .dns, .warn, headline)
         },
         // spec rules/verdict.md, "Local rules": each reads its member's last successful result.
-        FlowRule(.local, "CPU", reads: { $0 == .cpu }) { f in
+        FlowRule(.local, .cpu, "CPU", reads: { $0 == .cpu }) { f in
             guard let cpu = f.input.last(.cpu)?.busy else { return .skipped("not measured") }
             let detail = "\(whole(cpu))% busy; 90% or more is pinned"
             guard cpu >= 90 else { return .passed(detail) }
             return .fired(detail, .cpuPinned, .localLoad, .crit, "CPU pinned at \(whole(cpu))%")
         },
-        FlowRule(.local, "Memory", reads: { $0 == .memory }) { f in
+        FlowRule(.local, .memory, "Memory", reads: { $0 == .memory }) { f in
             guard let m = f.input.last(.memory), m.pressure != nil || m.pageIns != nil else { return .skipped("not measured") }
             let detail = [m.pressure.map { "pressure \($0.rawValue.capitalized)" }, m.pageIns.map { "paging in \(bytes($0))/s" }]
                 .compactMap { $0 }.joined(separator: ", ")
@@ -288,7 +328,7 @@ extension Verdict {
             }
             return .passed(detail)
         },
-        FlowRule(.local, "Disk", reads: { $0 == .disk }) { f in
+        FlowRule(.local, .disk, "Disk", reads: { $0 == .disk }) { f in
             guard let disks = f.input.last(.disk)?.disks else { return .skipped("not measured") }
             // The busiest; on a tie, the first listed.
             func busiest(_ ds: [ProbeDetails.Disk]) -> ProbeDetails.Disk? {
@@ -302,4 +342,28 @@ extension Verdict {
                           "Disk saturated: \(whole(d.busy))% busy, \(whole(d.responseMs)) ms response")
         },
     ]
+}
+
+extension Rule {
+    /// The step that fires this rule, for a Finding that Settling still shows after its step passed.
+    public var step: RuleStep.ID {
+        switch self {
+        case .resuming: .measuring
+        case .offline: .connection
+        case .checking: .evidence
+        case .gatewayUnreachable: .gateway
+        case .lanUnstable: .lan
+        case .captivePortal: .signIn
+        case .ipv6Broken, .ipv4Broken: .families
+        case .internetUnreachable: .internet
+        case .icmpFiltered: .ping
+        case .ispLoss: .isp
+        case .remoteLoss: .hosts
+        case .uploadSaturated: .upload
+        case .dns: .dns
+        case .cpuPinned: .cpu
+        case .memoryExhausted, .paging: .memory
+        case .diskSaturated: .disk
+        }
+    }
 }
