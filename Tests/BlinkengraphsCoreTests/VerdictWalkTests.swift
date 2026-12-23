@@ -5,7 +5,7 @@ import BlinkengraphsCore
 private func check(_ rule: Rule) -> String {
     switch rule {
     case .offline: "Network connection"
-    case .resuming: "Measuring"
+    case .resuming, .checking: "Measuring"
     case .gatewayUnreachable: "Gateway reachable"
     case .lanUnstable: "Local network steady"
     case .captivePortal: "No sign-in page"
@@ -52,4 +52,17 @@ private func check(_ rule: Rule) -> String {
     #expect(walk[11].detail == "23% busy; 90% or more is pinned")
     #expect(walk[11].reads.map(\.role) == [.cpu])
     #expect(walk[12].outcome == .skipped)
+}
+
+@Test func theWalkSaysHowItsStateWasReached() {
+    let input = VerdictInput(diagnostics: [.init(role: .cpu, url: probe("cpu://"), last: .init(busy: 23))])
+    func fired(_ s: VerdictState, evidence: Bool = false) -> [String] {
+        Verdict.walk(input, state: s, evidence: evidence).filter { $0.outcome == .fired }.map(\.check)
+    }
+    #expect(fired(.offline("No network connection")) == ["Network connection"])
+    #expect(fired(.paused) == ["Measuring"])
+    #expect(fired(.checking) == ["Measuring"])
+    #expect(fired(.judged).isEmpty)
+    #expect(Verdict.walk(input, state: .off).isEmpty)
+    #expect(Verdict.walk(input, state: .checking, evidence: false).map(\.check) == ["Network connection", "Measuring", "CPU", "Memory", "Disk"])
 }

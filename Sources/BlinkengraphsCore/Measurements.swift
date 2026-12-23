@@ -41,9 +41,11 @@ public struct Measurements: Sendable {
 
     /// What the screen and the report show for the current Link.
     public struct Snapshot: Sendable {
-        /// The Verdict shown, after Settling once `judge` has run since the last Pause; the
-        /// rules' own Findings before that. Empty when Diagnostics is off: there is no Verdict then.
+        /// The Verdict shown, in `state`. Empty when Diagnostics is off: there is no Verdict then.
         public var findings: [Finding]
+        /// The Verdict's one state (spec rules/verdict-state.md). A platform colors the Verdict
+        /// by severity only where `state.isVerdict`.
+        public var state: VerdictState
         public var diagnosticsOff: Bool
         /// Probes with an empty window have none (rules/probe-stats.md).
         public var stats: [Probe: ProbeStats]
@@ -98,10 +100,14 @@ public struct Measurements: Sendable {
     private var pauseBegan: Double?
     /// How long after measuring resumes the network is given to become usable.
     public let settle: Double
-    private var settler = Settler()
-    /// The settled Verdict from the last `judge`; nil during a Pause and until the first run
-    /// after it.
-    private var shown: [Finding]?
+    private var machine = VerdictMachine()
+    /// Settling's clock at the last `judge`.
+    private var judgedAt = 0.0
+    /// `resume` has run: before that nothing is measured, which is a Pause (CONTEXT.md, Pause).
+    private var started = false
+    /// Unix seconds: a Round from before this describes another moment or another network, so it
+    /// is no evidence (spec rules/verdict-state.md, "Input").
+    private var evidenceFrom = -Double.infinity
     /// Each rule's stretch in the settled Verdict (spec rules/episodes.md). The platform
     /// stores them beside Raw and hands them back with `restoreEpisodes`.
     public private(set) var episodes = Episodes()
@@ -134,6 +140,8 @@ public struct Measurements: Sendable {
     @discardableResult
     public mutating func setPath(link: Link, up: Bool, viaVPN: Bool, viaMissing: String? = nil,
                                  captivePortal: Bool = false, at t: Double? = nil) -> Bool {
+        let returned = (up && !pathUp) || (viaMissing == nil && self.viaMissing != nil)
+        if let t, returned || link != self.link { evidenceFrom = max(evidenceFrom, t) }
         pathUp = up
         self.viaVPN = viaVPN
         self.viaMissing = viaMissing
@@ -162,6 +170,8 @@ public struct Measurements: Sendable {
         pauseBegan = nil
         let delay = Pause.delay(after: resume, settle: settle, wakeDelay: Double(defaults.history.wakeDelayS))
         history.add(Pause(begin: begin, end: t + delay))
+        started = true
+        evidenceFrom = t + delay
     }
 
     /// On launch, the stretch after the newest record restored from disk was a kill; with
@@ -276,67 +286,83 @@ public struct Measurements: Sendable {
 
     // MARK: - Settling
 
-    /// Runs the rules and settles them: once each Diagnostics interval while measuring
-    /// (spec rules/verdict.md, "Settling"). `clock` is seconds on a clock that only moves
+    /// Runs the rules and the Verdict's state machine: once each Diagnostics interval while
+    /// measuring (spec rules/verdict.md, "Settling"). `clock` is seconds on a clock that only moves
     /// forward, so a wall-clock change can't stretch or cut a hold; `now` is Unix seconds, for
-    /// Episodes. During a Pause, or with Diagnostics off, every run and held Finding ends.
+    /// Episodes.
     public mutating func judge(now: Double, clock: Double) {
-        guard diagnostics.enabled, !paused(at: now) else {
-            settler.reset()
-            if shown != nil { episodes.pause() }
-            shown = nil
-            return
+        let current = reading(now: now)
+        judgedAt = clock
+        let shown = machine.run(at: clock, current.input, timing: defaults.verdict)
+        switch machine.state {
+        case .off, .paused: episodes.pause()
+        case .offline, .checking, .judged: episodes.observe(at: Int(now.rounded(.down)), shown: shown, link: link.interface)
         }
-        let firing = rulesFindings(now: now)
-        let settled = settler.settle(at: clock, findings: firing, timing: defaults.verdict)
-        shown = settled
-        episodes.observe(at: Int(now.rounded(.down)), shown: settled, link: link.interface)
+    }
+
+    /// Judges `now` as if it had lasted `sustain_s`: for fixtures and demos, which show one moment.
+    public mutating func judgeSettled(now: Double) {
+        judge(now: now, clock: judgedAt)
+        judge(now: now, clock: judgedAt + defaults.verdict.sustainS)
     }
 
     // MARK: - Reading
 
+    /// Runs a copy of the state machine at the last `judge`'s clock: a Pause, a lost path or a new
+    /// Link shows at once, while Settling's time passes only in `judge`.
     public func snapshot(now: Double) -> Snapshot {
-        var s = rulesSnapshot(now: now)
-        if let shown, !s.diagnosticsOff, !s.paused {
-            s.findings = shown
-            if !s.links.isEmpty { s.links[0].findings = shown }
+        let current = reading(now: now)
+        var machine = machine
+        let findings = machine.run(at: judgedAt, current.input, timing: defaults.verdict)
+        let on = diagnostics.enabled
+        let links = ([link] + active.filter { $0 != link }).map { l -> LinkState in
+            if l == link { return LinkState(link: l, stats: current.stats, findings: findings) }
+            let own = stats(on: l, now: now).stats
+            return LinkState(link: l, stats: own, findings: !on ? [] : own.isEmpty
+                ? [VerdictState.checking.finding!]
+                : Verdict.evaluate(VerdictInput(diagnostics: members(own).filter { $0.stat != nil })))
         }
-        return s
+        let traced = Set(schedule.filter { $0.probe.scheme == .trace }.map(\.probe))
+        return Snapshot(findings: findings, state: machine.state, diagnosticsOff: !on, stats: current.stats, notSent: notSent,
+                        hops: (traces[link] ?? [:]).filter { traced.contains($0.key) }.mapValues(\.table),
+                        window: current.window, captivePortal: on && current.rules.portalSignal, publicAddress: publicAddress,
+                        paused: paused(at: now), now: now, links: links,
+                        walk: Verdict.walk(current.rules, state: machine.state, evidence: current.input.evidence))
     }
 
-    private func rulesFindings(now: Double) -> [Finding] { rulesSnapshot(now: now).findings }
+    /// What the rules and the state machine read at `now`.
+    private struct Reading {
+        var stats: [Probe: ProbeStats]
+        var window: [Probe: [ProbeResult]]
+        var rules: VerdictInput
+        var input: VerdictMachine.Input
+    }
 
-    /// The snapshot with the rules' own Findings for this moment, before Settling. Other Links'
-    /// Findings stay unsettled: only the default-route Link's Verdict is shown and kept.
-    private func rulesSnapshot(now: Double) -> Snapshot {
-        let windowS = Double(defaults.history.recentWindowS)
+    private func reading(now: Double) -> Reading {
         let (stats, window) = stats(on: link, now: now)
-        let since = history.pauses.last.flatMap { $0.end <= now ? now - $0.end : nil }
-        let isPaused = paused(at: now)
         var members = self.members(stats)
+        func fresh(_ window: [Probe: [ProbeResult]], _ judges: (Role) -> Bool) -> Bool {
+            schedule.contains { s in
+                s.role.map(judges) == true && window[s.probe]?.contains { $0.at >= evidenceFrom } == true
+            }
+        }
+        var evidence = fresh(window) { $0 == .gateway || $0.isInternet }
         // A tunnel has no Gateway: the Gateway is that of the Link carrying it (spec
         // rules/probe.md, "Hosts"), so that Link's Gateway Probe speaks for the LAN.
         if viaVPN, !members.contains(where: { $0.role == .gateway }),
            let carrier = active.first(where: { $0 != link && $0.gateway != nil }) {
-            members = self.members(self.stats(on: carrier, now: now).stats).filter { $0.role == .gateway } + members
+            let carried = self.stats(on: carrier, now: now)
+            members = self.members(carried.stats).filter { $0.role == .gateway } + members
+            evidence = evidence || fresh(carried.window) { $0 == .gateway }
         }
-        let input = VerdictInput(diagnostics: members, uploadPeakBps: uploadPeakBps, pathUp: pathUp, viaMissing: viaMissing,
-                                 viaVPN: viaVPN, captivePortal: osCaptivePortal,
-                                 sincePauseS: isPaused ? 0 : since, windowS: windowS)
-        let on = diagnostics.enabled
-        let findings = on ? Verdict.evaluate(input) : []
-        let links = ([link] + active.filter { $0 != link }).map { l -> LinkState in
-            if l == link { return LinkState(link: l, stats: stats, findings: findings) }
-            let own = self.stats(on: l, now: now).stats
-            return LinkState(link: l, stats: own, findings: on ? Verdict.evaluate(VerdictInput(
-                diagnostics: self.members(own).filter { $0.stat != nil },
-                sincePauseS: isPaused ? 0 : since, windowS: windowS)) : [])
-        }
-        let traced = Set(schedule.filter { $0.probe.scheme == .trace }.map(\.probe))
-        return Snapshot(findings: findings, diagnosticsOff: !on, stats: stats, notSent: notSent,
-                        hops: (traces[link] ?? [:]).filter { traced.contains($0.key) }.mapValues(\.table),
-                        window: window, captivePortal: on && input.portalSignal, publicAddress: publicAddress,
-                        paused: isPaused, now: now, links: links, walk: on ? Verdict.walk(input) : [])
+        let judged = schedule.contains { $0.role.map { $0 == .gateway || $0.isInternet } == true }
+        let rules = VerdictInput(diagnostics: members, uploadPeakBps: uploadPeakBps, viaVPN: viaVPN,
+                                 captivePortal: osCaptivePortal)
+        let input = VerdictMachine.Input(
+            diagnosticsOn: diagnostics.enabled, paused: !started || paused(at: now),
+            offline: pathUp ? viaMissing.map { "\($0) not connected" } : "No network connection",
+            link: link, evidence: evidence || !judged, firing: Verdict.evaluate(rules).filter { $0.rule != nil })
+        return Reading(stats: stats, window: window, rules: rules, input: input)
     }
 
     /// The Verdict's input: the Diagnostics members it reads, in role order. A network member
