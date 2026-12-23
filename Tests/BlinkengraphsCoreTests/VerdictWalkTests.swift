@@ -27,6 +27,7 @@ import BlinkengraphsCore
     ])
     #expect(walk.allSatisfy { $0.outcome != .fired })
     #expect(walk[3].detail == "icmp://gateway 0% lost, best Internet 0%; both at 50% or more is a LAN fault")
+    #expect(walk[2].reads.map(\.role) == [.gateway, .icmpIP4])
     #expect(walk[3].reads.map(\.role) == [.gateway])
     #expect(walk[7].reads.map(\.role) == [.icmpIP4])
     #expect(walk[12].detail == "dns://system 0% lost, 20 ms; bad at 30% lost or over 250 ms")

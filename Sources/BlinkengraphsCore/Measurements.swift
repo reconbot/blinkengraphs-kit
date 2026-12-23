@@ -334,7 +334,8 @@ public struct Measurements: Sendable {
                         hops: (traces[link] ?? [:]).filter { traced.contains($0.key) }.mapValues(\.table),
                         window: current.window, captivePortal: on && current.rules.portalSignal, publicAddress: publicAddress,
                         paused: paused(at: now), now: now, links: links,
-                        walk: Verdict.walk(current.rules, state: machine.state, evidence: current.input.evidence))
+                        walk: Verdict.walk(current.rules, state: machine.state, evidence: current.input.evidence,
+                                           members: schedule.compactMap { s in s.role.map { .init(role: $0, probe: s.probe) } }))
     }
 
     /// What the rules and the state machine read at `now`.

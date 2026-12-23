@@ -267,6 +267,15 @@ private let vpn = Link(interface: "utun4", gateway: nil)
     #expect(s.links[1].findings.first?.domain == .clear)
 }
 
+@Test func theWalkNamesItsProbesBeforeTheirFirstResult() throws {
+    var m = try measurements()
+    let s = m.settled(now: t0 + 4)
+    #expect(s.state == .checking)
+    let evidence = try #require(s.walk.first { $0.id == .evidence })
+    #expect(evidence.outcome == .fired)
+    #expect(evidence.reads.first?.probe == gateway && evidence.reads.contains { $0.probe == cloudflare })
+}
+
 @Test func anotherLinkIsntAllClearWithoutAGatewayOrInternetResult() throws {
     var m = try measurements()
     m.setActiveLinks([wifi, cell])

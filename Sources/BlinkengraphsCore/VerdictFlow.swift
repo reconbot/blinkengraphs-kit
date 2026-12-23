@@ -133,12 +133,12 @@ private struct FlowRule: Sendable {
 
 extension Verdict {
     /// Runs the flow once. With `judged` false the network's rules are left unreached.
-    static func run(_ input: VerdictInput, judged: Bool = true) -> (findings: [Finding], steps: [RuleStep]) {
+    static func run(_ input: VerdictInput, judged: Bool = true, members: [RuleStep.Read] = []) -> (findings: [Finding], steps: [RuleStep]) {
         var facts = Facts(input)
         var findings: [Finding] = [], steps: [RuleStep] = []
         var networkEnded = !judged, internetDecided = false
         for rule in flow {
-            let reads = input.diagnostics.filter { rule.reads($0.role) }.map { RuleStep.Read(role: $0.role, probe: $0.url) }
+            let reads = members.filter { rule.reads($0.role) }
             func add(_ outcome: RuleStep.Outcome, _ detail: String, _ finding: Finding? = nil) {
                 steps.append(RuleStep(rule.id, rule.check, exit: rule.exit, outcome, detail, reads: reads, finding: finding))
             }
@@ -165,35 +165,40 @@ extension Verdict {
 
     /// The walk an app shows: how the Verdict's state was reached, then each rule in order. A
     /// rule's step fires exactly where `evaluate` gives its Finding. Always the same steps, except
-    /// none when Diagnostics is off.
-    public static func walk(_ input: VerdictInput, state: VerdictState = .judged, evidence: Bool = true) -> [RuleStep] {
+    /// none when Diagnostics is off. `members` are the Diagnostics members that are on, in role
+    /// order, for the steps to name even before their first result; without them, the measured ones.
+    public static func walk(_ input: VerdictInput, state: VerdictState = .judged, evidence: Bool = true,
+                            members: [RuleStep.Read]? = nil) -> [RuleStep] {
+        let members = members ?? input.diagnostics.map { RuleStep.Read(role: $0.role, probe: $0.url) }
         // Judged only ever follows evidence.
         let evidence = evidence || state == .judged
         /// The three steps before the rules; the first to fire leaves the rest unreached.
         func before(measuring: Bool, connected: Bool) -> [RuleStep] {
             var ended = false
-            func step(_ id: RuleStep.ID, _ check: String, _ ok: Bool, _ passed: String, _ fired: String) -> RuleStep {
-                if ended { return RuleStep(id, check, exit: .verdict, .unreached, "an earlier step ended the walk") }
+            func step(_ id: RuleStep.ID, _ check: String, _ ok: Bool, _ passed: String, _ fired: String,
+                      reads: [RuleStep.Read] = []) -> RuleStep {
+                if ended { return RuleStep(id, check, exit: .verdict, .unreached, "an earlier step ended the walk", reads: reads) }
                 ended = !ok
-                return RuleStep(id, check, exit: .verdict, ok ? .passed : .fired, ok ? passed : fired, finding: ok ? nil : state.finding)
+                return RuleStep(id, check, exit: .verdict, ok ? .passed : .fired, ok ? passed : fired, reads: reads, finding: ok ? nil : state.finding)
             }
             let offline = if case .offline(let headline) = state { headline } else { "" }
             return [
                 step(.measuring, "Measurements running", measuring, "Probes are being sent", "not measuring: in a Pause, or one just ended"),
                 step(.connection, "Network connection", connected, "the OS reports a usable path", offline),
                 step(.evidence, "Results to judge", evidence, "a Gateway or Internet Probe has a result",
-                     "no Gateway or Internet Probe has a result yet"),
+                     "no Gateway or Internet Probe has a result yet",
+                     reads: members.filter { $0.role == .gateway || $0.role.isInternet }),
             ]
         }
         switch state {
         case .off: return []
         case .paused:
-            let rules = run(input, judged: false).steps.map {
+            let rules = run(input, judged: false, members: members).steps.map {
                 RuleStep($0.id, $0.check, exit: $0.exit, .unreached, "an earlier step ended the walk", reads: $0.reads)
             }
             return before(measuring: false, connected: false) + rules
-        case .offline: return before(measuring: true, connected: false) + run(input, judged: false).steps
-        case .checking, .judged: return before(measuring: true, connected: true) + run(input, judged: evidence).steps
+        case .offline: return before(measuring: true, connected: false) + run(input, judged: false, members: members).steps
+        case .checking, .judged: return before(measuring: true, connected: true) + run(input, judged: evidence, members: members).steps
         }
     }
 
