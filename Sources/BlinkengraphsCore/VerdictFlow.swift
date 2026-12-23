@@ -215,11 +215,11 @@ extension Verdict {
         },
         // A sign-in page explains Internet loss and hijacks DNS.
         FlowRule(.lan, .signIn, "No sign-in page", exit: .verdict, reads: { $0 == .captivePortal }) { f in
+            let answer = f.input.last(.captivePortal)
+            guard f.input.captivePortal || answer != nil else { return .skipped("not measured") }
             let detail = f.input.captivePortal
                 ? "the OS reports a captive network"
-                : f.input.last(.captivePortal).map {
-                    "plain HTTP answered \($0.httpStatus ?? 204) with \($0.bodyBytes ?? 0) bytes; 204 and 0 means none"
-                } ?? "not measured"
+                : "plain HTTP answered \(answer?.httpStatus ?? 204) with \(answer?.bodyBytes ?? 0) bytes; 204 and 0 means none"
             guard f.input.portalSignal else { return .passed(detail) }
             return .fired(detail, .captivePortal, .captivePortal, .warn, "Sign-in page is blocking the internet")
         },
@@ -259,9 +259,10 @@ extension Verdict {
         // 4
         FlowRule(.internet, .ping, "Ping not filtered", exit: .dns, reads: \.isInternet) { f in
             let icmp = f.internet.filter(\.role.isICMP), https = f.internet.filter { !$0.role.isICMP }
-            func names(_ ms: [Measured]) -> String { ms.isEmpty ? "none" : ms.map(\.lost).joined(separator: ", ") }
+            guard !icmp.isEmpty, !https.isEmpty else { return .skipped("only one of ICMP and HTTPS measured") }
+            func names(_ ms: [Measured]) -> String { ms.map(\.lost).joined(separator: ", ") }
             let detail = "ICMP: \(names(icmp)); HTTPS: \(names(https))"
-            guard !icmp.isEmpty, icmp.allSatisfy({ $0.stat.loss >= 0.5 }), https.contains(where: { $0.stat.loss < 0.05 })
+            guard icmp.allSatisfy({ $0.stat.loss >= 0.5 }), https.contains(where: { $0.stat.loss < 0.05 })
             else { return .passed(detail) }
             return .fired(detail, .icmpFiltered, f.vpn ? .vpn : .icmpFiltering, .warn, f.vpn
                 ? "ICMP blocked; TCP gets through: VPN filters ping"
@@ -289,7 +290,8 @@ extension Verdict {
         },
         // 7
         FlowRule(.internet, .upload, "Upload not saturated", reads: { $0 == .net }) { f in
-            guard let up = f.input.last(.net)?.up, up > 1_000_000, up >= 0.8 * f.input.uploadPeakBps,
+            guard let up = f.input.last(.net)?.up else { return .skipped("upload not measured") }
+            guard up > 1_000_000, up >= 0.8 * f.input.uploadPeakBps,
                   let p = f.internet.first(where: { p in
                       guard let rtt = p.stat.rttMs, let base = p.stat.baselineMs else { return false }
                       return rtt > 3 * base && rtt - base > 30

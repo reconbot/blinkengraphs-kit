@@ -317,10 +317,17 @@ public struct Measurements: Sendable {
         let on = diagnostics.enabled
         let links = ([link] + active.filter { $0 != link }).map { l -> LinkState in
             if l == link { return LinkState(link: l, stats: current.stats, findings: findings) }
+            // The same states as the Verdict's, without Settling: "All clear" needs a result here too.
             let own = stats(on: l, now: now).stats
-            return LinkState(link: l, stats: own, findings: !on ? [] : own.isEmpty
-                ? [VerdictState.checking.finding!]
-                : Verdict.evaluate(VerdictInput(diagnostics: members(own).filter { $0.stat != nil })))
+            let measured = members(own).filter { $0.stat != nil }
+            let findings: [Finding] = switch machine.state {
+            case .off: []
+            case .paused: findings
+            case .offline, .checking, .judged:
+                measured.contains { $0.role == .gateway || $0.role.isInternet }
+                    ? Verdict.evaluate(VerdictInput(diagnostics: measured)) : [VerdictState.checking.finding!]
+            }
+            return LinkState(link: l, stats: own, findings: findings)
         }
         let traced = Set(schedule.filter { $0.probe.scheme == .trace }.map(\.probe))
         return Snapshot(findings: findings, state: machine.state, diagnosticsOff: !on, stats: current.stats, notSent: notSent,

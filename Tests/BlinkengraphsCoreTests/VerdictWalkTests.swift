@@ -33,6 +33,9 @@ import BlinkengraphsCore
     #expect(walk[13].detail == "23% busy; 90% or more is pinned")
     #expect(walk[13].reads.map(\.role) == [.cpu])
     #expect(walk[14].outcome == .skipped)
+    // Nothing measured is never a pass: no Captive-portal, HTTPS or `net` result here.
+    #expect(walk.filter { $0.outcome == .passed }.map(\.id)
+        == [.measuring, .connection, .evidence, .gateway, .lan, .internet, .isp, .hosts, .dns, .cpu])
 }
 
 @Test func theWalkSaysHowItsStateWasReached() {

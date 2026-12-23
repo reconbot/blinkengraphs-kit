@@ -267,6 +267,16 @@ private let vpn = Link(interface: "utun4", gateway: nil)
     #expect(s.links[1].findings.first?.domain == .clear)
 }
 
+@Test func anotherLinkIsntAllClearWithoutAGatewayOrInternetResult() throws {
+    var m = try measurements()
+    m.setActiveLinks([wifi, cell])
+    m.commit(at: t0 + 3, on: wifi, [(gateway, .success(ms: 3))])
+    m.commit(at: t0 + 3, on: cell, [(probe("dns://system"), .success(ms: 20))])
+    #expect(m.settled(now: t0 + 4).links[1].findings.map(\.domain) == [.checking])
+    m.pause(at: t0 + 5)
+    #expect(m.snapshot(now: t0 + 6).links.map { $0.findings.map(\.domain) } == [[.paused], [.paused]])
+}
+
 @Test func underAVpnTheVerdictTakesTheGatewayOfTheLinkCarryingIt() throws {
     var m = try measurements(on: vpn)
     m.setPath(link: vpn, up: true, viaVPN: true)
