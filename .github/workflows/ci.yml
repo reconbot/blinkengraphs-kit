@@ -3,12 +3,22 @@ name: CI
 on:
   push:
     branches: [main]
+    paths: ['**', '!**/*.md', '!docs/**', '!.github/**', .github/workflows/ci.yml]
   pull_request:
+    paths: ['**', '!**/*.md', '!docs/**', '!.github/**', .github/workflows/ci.yml]
   workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Every job skips release-please's release commit: it changes only the version and changelog of
+# code that passed on its own merge.
 
 jobs:
   spec-current:
     name: Spec is the latest release
+    if: "${{ !(github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(main): release ')) }}"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -16,6 +26,7 @@ jobs:
 
   vectors-linux:
     name: Spec vectors (Linux)
+    if: "${{ !(github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(main): release ')) }}"
     runs-on: ubuntu-latest
     container: swift:6.4.3-noble
     steps:
@@ -26,6 +37,7 @@ jobs:
 
   vectors-macos:
     name: Spec vectors (macOS)
+    if: "${{ !(github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(main): release ')) }}"
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
@@ -36,6 +48,7 @@ jobs:
   build-apple:
     # swift test covers macOS only; this compiles BlinkengraphsNet against the device SDKs the apps ship on.
     name: Builds for ${{ matrix.platform }}
+    if: "${{ !(github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(main): release ')) }}"
     runs-on: macos-latest
     strategy:
       matrix:
