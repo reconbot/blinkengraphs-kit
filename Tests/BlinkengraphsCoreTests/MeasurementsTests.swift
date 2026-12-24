@@ -331,3 +331,64 @@ private let vpn = Link(interface: "utun4", gateway: nil)
     let key = HistoryKey(link: .local, probe: net, series: "down")
     #expect(m.history.results(key, after: Int(t0), through: Int(t0) + 10).map(\.rttMs) == [1_250_000.5])
 }
+
+// MARK: - Probes set to an adapter (spec rules/probe.md, "via")
+
+private let cellTrace = probe("trace://1.1.1.1?via=Cellular")
+
+private func hop(_ ms: Double) -> [HopResult] { [HopResult(ttl: 1, addr: "1.1.1.1", rttMs: ms, reached: true)] }
+
+/// On Wi-Fi, with the trace also set to Cellular and both swept once.
+private func tracedOnBoth() throws -> Measurements {
+    var m = try measurements()
+    var config = try Defaults.decode(Spec.file("defaults.json")).probeConfig
+    config.groups[0].probes = [ProbeEntry(url: cellTrace)]
+    m.setConfig(config)
+    m.setAdapters(["Wi-Fi": wifi, "Cellular": cell])
+    m.recordSweep(hop(10), probe: trace, sentOn: wifi, start: t0 + 3, end: t0 + 3.1)
+    m.recordSweep(hop(40), probe: cellTrace, sentOn: cell, start: t0 + 3, end: t0 + 3.1)
+    return m
+}
+
+@Test func aHopTraceSetToAnAdapterHasItsOwnTableWhicheverLinkIsFollowed() throws {
+    var m = try tracedOnBoth()
+    var s = m.snapshot(now: t0 + 4)
+    #expect(s.hops[trace]?.first?.lastMs == 10)
+    #expect(s.hops[cellTrace]?.first?.lastMs == 40)
+    #expect(s.stats[cellTrace]?.rttMs == 40)
+    #expect(m.link(of: cellTrace) == cell)
+
+    // The default route moves to another Wi-Fi: the trace on Cellular carries on.
+    let cafe = Link(interface: "en0", gateway: "10.0.0.1")
+    m.setPath(link: cafe, up: true, viaVPN: false)
+    m.setAdapters(["Wi-Fi": cafe, "Cellular": cell])
+    s = m.snapshot(now: t0 + 4)
+    #expect(s.hops[trace] == nil)
+    #expect(s.hops[cellTrace]?.first?.lastMs == 40)
+}
+
+@Test func aProbeWhoseAdapterIsNotUpSaysSoAndNeverShowsAnotherLink() throws {
+    var m = try tracedOnBoth()
+    m.setAdapters(["Wi-Fi": wifi])
+    #expect(m.link(of: cellTrace) == nil)
+    m.commit(at: t0 + 4, on: wifi, [(cellTrace, .notSent(.unreachable))])
+    var s = m.snapshot(now: t0 + 5)
+    #expect(s.hops[cellTrace] == nil && s.stats[cellTrace] == nil)
+    #expect(s.notSent[cellTrace] == .unreachable)
+    #expect(s.hops[trace] != nil)
+
+    m.setAdapters(["Wi-Fi": wifi, "Cellular": cell])
+    s = m.snapshot(now: t0 + 5)
+    #expect(s.notSent[cellTrace] == nil, "it may send again")
+    #expect(s.hops[cellTrace] != nil)
+}
+
+@Test func anotherLinksStateLeavesOutProbesSetElsewhere() throws {
+    var m = try tracedOnBoth()
+    m.setActiveLinks([wifi, cell])
+    m.commit(at: t0 + 3, on: cell, [(cloudflare, .success(ms: 50))])
+    let links = m.snapshot(now: t0 + 4).links
+    #expect(links.count == 2)
+    #expect(links[1].stats[cloudflare]?.rttMs == 50)
+    #expect(links[1].stats[trace] == nil)
+}

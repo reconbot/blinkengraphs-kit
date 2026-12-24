@@ -105,7 +105,7 @@ public enum Report {
             let rows = r.hops[probe] ?? []
             // Sized to the longest host, so a long reverse-DNS name never runs into the loss column.
             let width = max(6, (rows.map { $0.addr.map(host)?.count ?? 1 }.max() ?? 0) + 2)
-            out += ["", "Hop Trace to \(probe.host)", "   #  \(pad("host", width))loss   last    avg   best  worst"]
+            out += ["", "Hop Trace to \(probe.host)" + (probe.via.map { " via \($0)" } ?? ""), "   #  \(pad("host", width))loss   last    avg   best  worst"]
             for line in HopTrace.foldingSilentHops(rows) {
                 switch line {
                 case .hop(let h):

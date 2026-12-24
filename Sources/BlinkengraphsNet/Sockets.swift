@@ -175,11 +175,12 @@ public enum Sockets {
     }
 
     /// The TXT strings answering `name` from `server`, or nil on timeout or a failed send.
-    public static func dnsTXT(_ name: String, server: String, timeout: Duration) -> [String]? {
+    public static func dnsTXT(_ name: String, server: String, interface: UInt32 = 0, timeout: Duration) -> [String]? {
         guard let dst = Address(server, port: 53) else { return nil }
         let fd = socket(dst.v6 ? AF_INET6 : AF_INET, SOCK_DGRAM, IPPROTO_UDP)
         guard fd >= 0 else { return nil }
         defer { close(fd) }
+        guard bind(fd, v6: dst.v6, to: interface) else { return nil }
         let id = UInt16.random(in: .min ... .max)
         let start = ContinuousClock.now
         guard send(fd, DNS.query(id: id, name: name, type: DNS.txt), to: dst) else { return nil }

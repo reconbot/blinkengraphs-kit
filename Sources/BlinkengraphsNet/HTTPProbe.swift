@@ -17,6 +17,18 @@ public enum HTTPProbe {
     }
 }
 
+extension NWParameters {
+    /// Holds a connection to one kind of interface; nil goes wherever the OS routes it.
+    func pin(to kind: LinkKind?) {
+        switch kind {
+        case .wifi: requiredInterfaceType = .wifi
+        case .cellular: requiredInterfaceType = .cellular
+        case .wired: requiredInterfaceType = .wiredEthernet
+        case nil: break
+        }
+    }
+}
+
 /// One connection and one request. Every callback, the timeout and the teardown run on `queue`.
 private final class Exchange: @unchecked Sendable {
     private let queue = DispatchQueue(label: "blinkengraphs.http")
@@ -47,12 +59,7 @@ private final class Exchange: @unchecked Sendable {
         } else {
             parameters = NWParameters(tls: nil, tcp: NWProtocolTCP.Options())
         }
-        switch kind {
-        case .wifi: parameters.requiredInterfaceType = .wifi
-        case .cellular: parameters.requiredInterfaceType = .cellular
-        case .wired: parameters.requiredInterfaceType = .wiredEthernet
-        case nil: break
-        }
+        parameters.pin(to: kind)
         let port = UInt16(exactly: probe.port ?? (https ? 443 : 80)) ?? 443
         connection = NWConnection(host: NWEndpoint.Host(address), port: NWEndpoint.Port(rawValue: port) ?? .https, using: parameters)
         var host = probe.isGateway ? address : probe.host

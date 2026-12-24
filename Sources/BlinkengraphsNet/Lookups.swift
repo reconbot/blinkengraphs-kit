@@ -69,20 +69,23 @@ private enum SystemResolver {
 /// spec rules/public-address.md: per IP version, a TXT whoami sent straight to Cloudflare's
 /// nameserver and an HTTPS lookup of that version's icanhazip URL, read together.
 public enum PublicAddressLookup {
-    public static func run(_ family: IPFamily, _ config: Defaults.PublicAddressDefaults) async -> PublicAddressReading {
+    /// `interface` and `kind` pin both lookups to one Link, as `ProbeRun` does.
+    public static func run(_ family: IPFamily, _ config: Defaults.PublicAddressDefaults, interface: UInt32 = 0,
+                           kind: LinkKind? = nil) async -> PublicAddressReading {
         async let txt = offPool { () -> [String]? in
             guard let server = Sockets.resolve(config.dnsServer, family: family == .ipv6 ? .ip6 : .ip4) else { return nil }
-            return Sockets.dnsTXT(config.dnsName, server: server, timeout: .seconds(3))
+            return Sockets.dnsTXT(config.dnsName, server: server, interface: interface, timeout: .seconds(3))
         }
-        async let body = https(config.httpsURL(family))
+        async let body = https(config.httpsURL(family), kind: kind)
         return PublicAddress.read(family: family, dnsTXT: await txt, httpsBody: await body)
     }
 
     /// One HTTP/1.1 GET over TLS. The family isn't pinned: each URL's host has addresses of one
     /// version only, and an IPv4-only host stays reachable through NAT64 on an IPv6-only path.
-    public static func https(_ urlString: String) async -> String? {
+    public static func https(_ urlString: String, kind: LinkKind? = nil) async -> String? {
         guard let url = URL(string: urlString), let host = url.host else { return nil }
         let params = NWParameters.tls
+        params.pin(to: kind)
         let connection = NWConnection(host: NWEndpoint.Host(host), port: 443, using: params)
         let path = url.path.isEmpty ? "/" : url.path
         let request = "GET \(path) HTTP/1.1\r\nHost: \(host)\r\nUser-Agent: blinkengraphs\r\nConnection: close\r\n\r\n"
