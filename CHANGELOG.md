@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.1.0](https://github.com/reconbot/blinkengraphs-kit/compare/v6.0.0...v6.1.0) (2026-12-25)
+
+
+### Features
+
+* a Probe or Hop Trace runs on the adapter its via names ([#38](https://github.com/reconbot/blinkengraphs-kit/issues/38)) ([faaa3fe](https://github.com/reconbot/blinkengraphs-kit/commit/faaa3fe8b4f8abfde297f9e1d81a263693ff564e))
+
 ## [6.0.0](https://github.com/reconbot/blinkengraphs-kit/compare/v5.0.0...v6.0.0) (2026-12-23)
 
 
