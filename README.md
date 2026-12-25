@@ -16,7 +16,7 @@ This repository is for developers. It implements the [spec](https://github.com/r
 ## Use
 
 ```swift
-.package(url: "https://github.com/reconbot/blinkengraphs-kit", exact: "6.0.0"), // x-release-please-version
+.package(url: "https://github.com/reconbot/blinkengraphs-kit", exact: "6.1.0"), // x-release-please-version
 // target dependency:
 .product(name: "BlinkengraphsCore", package: "blinkengraphs-kit"),
 ```
