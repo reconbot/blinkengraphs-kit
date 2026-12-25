@@ -50,12 +50,17 @@ public struct LinkPath: Equatable, Sendable {
 public final class ProbeEngine {
     /// Observed: each write re-renders, so it changes once per refresh.
     public private(set) var snapshot: Measurements.Snapshot
+    /// The Followed Adapter's: the default route, or the adapter Diagnostics' `via` pins.
     public private(set) var route = RoutePath()
     /// Hop names by address, from reverse DNS (spec rules/hop-trace.md, "Names").
     public private(set) var hopNames: [String: String] = [:]
     public private(set) var now = Date().timeIntervalSince1970
     public private(set) var schedule: [ScheduledProbe]
-    /// Every working Link by kind, the default-route one included.
+    /// The default route as the watcher reported it; `route` is the Link Diagnostics follows, which
+    /// its `via` may pin elsewhere.
+    @ObservationIgnored private var defaultPath = RoutePath()
+    /// Every working Link by kind, the default-route one included. Its kind's name is what a
+    /// Probe's `via` takes (spec rules/probe.md, "Parameters").
     public private(set) var linkPaths: [LinkKind: LinkPath] = [:]
 
     /// Whether to measure a working Link besides the default route; iOS asks before cellular.
@@ -90,6 +95,8 @@ public final class ProbeEngine {
     @ObservationIgnored private let runners: ProbeRunners
     /// The watcher has reported since measuring began; its next change of Link is a real one.
     @ObservationIgnored private var pathSeen = false
+    /// The default route was reported since measuring began.
+    @ObservationIgnored private var reported = false
     /// Each Link besides the default route waits out its own settle after it appears or changes.
     @ObservationIgnored private var linkSettles: [LinkKind: PathSettle] = [:]
     /// Which interface the OS routes each address through, for a VPN's split tunnel.
@@ -139,14 +146,17 @@ public final class ProbeEngine {
         // The path may have changed while we were away; wait for the watcher's first report.
         settle.reset()
         pathSeen = false
+        reported = false
         resolved = [:]
         linkPaths = [:]
+        measurements.setAdapters([:])
         linkSettles = [:]
         measuring = true
         let waiting = pending
         pending = (nil, [:])
-        if let r = waiting.route { apply(r) }
+        // Links first, so a pinned adapter is known when the route is applied.
         for (kind, l) in waiting.links { apply(kind, l) }
+        if let r = waiting.route { apply(r) }
 
         // Probes sharing an interval share a Round; a Hop Trace and a Public Address run their own.
         let network = schedule.filter { !$0.probe.scheme.isLocal }
@@ -174,7 +184,12 @@ public final class ProbeEngine {
         measurements.setConfig(config, supports: supports)
         schedule = measurements.schedule
         if !tasks.isEmpty {
+            // The watchers report only changes, so what they last said still holds.
+            let known = (route: reported ? defaultPath : nil, links: linkPaths.mapValues { Optional($0) })
+            let wasMeasuring = measuring
             stop()
+            // Still loading, the reports are already waiting in `pending`.
+            if wasMeasuring { pending = known }
             start()
         }
         publish()
@@ -220,10 +235,33 @@ public final class ProbeEngine {
     /// The default route changed, or the watcher's first report.
     public func apply(_ state: RoutePath) {
         guard measuring else { return pending.route = state }
+        defaultPath = state
+        reported = true
+        follow()
+    }
+
+    /// The adapter Diagnostics' `via` pins; nil follows the default route.
+    private var pinned: String? { config.diagnostics.via == "auto" ? nil : config.diagnostics.via }
+
+    /// Takes up the Link Diagnostics follows now.
+    private func follow() {
+        var state = defaultPath
+        var missing: String?
+        if let pinned {
+            if let l = adapter(pinned) {
+                state = RoutePath(satisfied: true, link: l.link, interfaceName: l.link.interface, gateway: l.gateway,
+                                  ipv4: l.ipv4, ipv6: l.ipv6, vpn: false)
+            } else {
+                state = RoutePath(satisfied: false, link: Link(interface: "none", gateway: nil))
+                // With no path at all the Verdict says so, rather than blame the adapter.
+                if defaultPath.satisfied { missing = pinned }
+            }
+        }
         route = state
         let at = Date().timeIntervalSince1970
         settle.report(.init(link: state.link, up: state.satisfied, ipv4: state.ipv4, ipv6: state.ipv6), at: at)
-        let changed = measurements.setPath(link: state.link, up: state.satisfied, viaVPN: state.vpn, at: at)
+        let changed = measurements.setPath(link: state.link, up: state.satisfied || missing != nil, viaVPN: state.vpn,
+                                           viaMissing: missing, at: at)
         // The first report after measuring began is covered by every Probe's first Round.
         if changed, pathSeen {
             // Names are looked up again whenever the Link changes (spec rules/probe.md, "Names").
@@ -245,7 +283,12 @@ public final class ProbeEngine {
             settle.reset()
         }
         linkSettles[kind] = settle
+        measurements.setAdapters(Dictionary(uniqueKeysWithValues: linkPaths.map { ($0.key.rawValue, $0.value.link) }))
+        if pinned == kind.rawValue, reported { follow() }
     }
+
+    /// The working Link of the adapter a `via` names.
+    private func adapter(_ name: String) -> LinkPath? { LinkKind(rawValue: name).flatMap { linkPaths[$0] } }
 
     /// Restores History and Episodes from disk once, at launch: a kill leaves a Pause from the
     /// newest record to now. Steps that ended while the app was away are written, then the Archive
@@ -344,16 +387,38 @@ public final class ProbeEngine {
                  isDefault: true)
     }
 
-    /// The default-route Link, then each other working Link the app measures.
+    private func oneLink(_ l: LinkPath) -> Measured {
+        Measured(link: l.link, interface: l.index, kind: l.kind, gateway: l.gateway, ipv4: l.ipv4, ipv6: l.ipv6,
+                 isDefault: false)
+    }
+
+    /// The one Link a Probe set to an adapter runs on, once it has settled. It takes no
+    /// `measuresLink`: naming the adapter is the user's yes, even to cellular.
+    private enum Via {
+        case link(Measured)
+        case settling
+        case missing
+    }
+
+    private func via(_ name: String) -> Via {
+        guard let l = adapter(name) else { return .missing }
+        return linkSettles[l.kind]?.ready(at: Date().timeIntervalSince1970) == true ? .link(oneLink(l)) : .settling
+    }
+
+    /// The default-route Link, then each other working Link the app measures: where a Probe
+    /// without `via` runs. While Diagnostics pins an adapter there is only the default route.
     private var measured: [Measured] {
-        guard route.satisfied else { return [] }
+        guard defaultPath.satisfied else { return [] }
+        if pinned != nil {
+            let d = defaultPath
+            return [Measured(link: d.link, interface: 0, kind: nil, gateway: d.gateway, ipv4: d.ipv4, ipv6: d.ipv6, isDefault: true)]
+        }
         let now = Date().timeIntervalSince1970
         var out = [defaultRoute]
         for kind in [LinkKind.wifi, .wired, .cellular] {
             guard let l = linkPaths[kind], l.link.interface != route.link.interface,
                   measuresLink(kind), linkSettles[kind]?.ready(at: now) == true else { continue }
-            out.append(Measured(link: l.link, interface: l.index, kind: kind, gateway: l.gateway, ipv4: l.ipv4, ipv6: l.ipv6,
-                                isDefault: false))
+            out.append(oneLink(l))
         }
         return out
     }
@@ -442,23 +507,38 @@ public final class ProbeEngine {
         }
         await refreshNames()
         await refreshRoutes()
-        let links = measured
-        measurements.setActiveLinks(links.map(\.link))
+        var links = measured
+        // A pinned adapter is the one Link measured; the default route isn't another to compare.
+        measurements.setActiveLinks(pinned == nil ? links.map(\.link) : [route.link])
+        let shared = links.count
         var jobs: [(link: Int, run: ProbeRun)] = []
         var silent: [(link: Link, probe: Probe, why: Measurements.NotSent)] = []
-        for (i, m) in links.enumerated() {
-            for s in probes {
-                switch destination(of: s.probe, on: m) {
-                case .address(let address):
-                    jobs.append((i, ProbeRun(probe: s.probe, address: address, interface: m.interface, kind: m.kind,
-                                             timeout: .milliseconds(s.timeoutMs), role: s.role)))
-                case .notSent(let why):
-                    silent.append((m.link, s.probe, why))
-                case .skip:
-                    break
-                }
+        func send(_ s: ScheduledProbe, on i: Int) {
+            let m = links[i]
+            switch destination(of: s.probe, on: m) {
+            case .address(let address):
+                jobs.append((i, ProbeRun(probe: s.probe, address: address, interface: m.interface, kind: m.kind,
+                                         timeout: .milliseconds(s.timeoutMs), role: s.role)))
+            case .notSent(let why):
+                silent.append((m.link, s.probe, why))
+            case .skip:
+                break
             }
         }
+        for i in 0..<shared {
+            for s in probes where s.probe.via == nil { send(s, on: i) }
+        }
+        for s in probes {
+            guard let name = s.probe.via else { continue }
+            switch via(name) {
+            case .link(let m):
+                links.append(m)
+                send(s, on: links.count - 1)
+            case .missing: silent.append((route.link, s.probe, .unreachable))
+            case .settling: break
+            }
+        }
+        let sentOn = links
         let runners = runners
         let results = await withTaskGroup(of: (Int, Probe, ProbeOutcome).self) { group in
             for job in jobs {
@@ -472,8 +552,8 @@ public final class ProbeEngine {
         // records nothing: Measurements decides that from its start and end.
         let end = Date().timeIntervalSince1970
         if !Task.isCancelled, settled {
-            for (i, probe, outcome) in results where links[i].isDefault || stillMeasured(links[i].link) {
-                measurements.commit(.init(start: start, end: end, link: links[i].link, probe: probe, outcome: outcome))
+            for (i, probe, outcome) in results where sentOn[i].isDefault || stillMeasured(sentOn[i].link) {
+                measurements.commit(.init(start: start, end: end, link: sentOn[i].link, probe: probe, outcome: outcome))
             }
             for s in silent {
                 measurements.commit(.init(start: start, end: end, link: s.link, probe: s.probe, outcome: .notSent(s.why)))
@@ -502,7 +582,8 @@ public final class ProbeEngine {
             return publish()
         }
         let began = ContinuousClock.now
-        let reading = await PublicAddressLookup.run(family, config)
+        let pin = pinned.flatMap(adapter)
+        let reading = await PublicAddressLookup.run(family, config, interface: pin?.index ?? 0, kind: pin?.kind)
         let ms = (ContinuousClock.now - began).milliseconds
         guard !Task.isCancelled else { return }
         measurements.setPublicAddress(reading, family: family, lookedUpOn: link)
@@ -532,13 +613,27 @@ public final class ProbeEngine {
         for s in slow where s.probe.scheme == .public { await lookUpPublicAddress(s) }
     }
 
-    /// One sweep of a `trace://` Probe on the default-route Link, which is also its Round.
+    /// One sweep of a `trace://` Probe, which is also its Round, on one Link: its `via` adapter's,
+    /// else the default route's (spec rules/hop-trace.md).
     private func sweepOnce(_ s: ScheduledProbe, start: Double) async {
         guard route.satisfied, settled else { return }
         await refreshNames()
-        let link = route.link
+        let on: Measured
+        if let name = s.probe.via {
+            switch via(name) {
+            case .link(let m): on = m
+            case .settling: return
+            case .missing:
+                measurements.commit(.init(start: start, end: start, link: route.link, probe: s.probe, outcome: .notSent(.unreachable)))
+                return
+            }
+        } else {
+            guard let m = measured.first else { return }
+            on = m
+        }
+        let link = on.link, interface = on.interface
         let addr: String
-        switch destination(of: s.probe, on: defaultRoute) {
+        switch destination(of: s.probe, on: on) {
         case .address(let a): addr = a
         case .notSent(let why):
             measurements.commit(.init(start: start, end: start, link: link, probe: s.probe, outcome: .notSent(why)))
@@ -547,7 +642,7 @@ public final class ProbeEngine {
         }
         // spec rules/hop-trace.md: only over an IP version the path carries natively; through
         // 464XLAT the routers before the translator can't answer.
-        guard addr.contains(":") ? route.ipv6 : route.ipv4 else {
+        guard addr.contains(":") ? on.ipv6 : on.ipv4 else {
             measurements.recordSweep([], probe: s.probe, sentOn: link, start: start, end: start)
             return
         }
@@ -557,7 +652,7 @@ public final class ProbeEngine {
         let results = await withTaskGroup(of: HopResult?.self) { group in
             for ttl in ttls {
                 group.addTask {
-                    switch await offPool({ Sockets.echo(to: addr, ttl: Int32(ttl), timeout: timeout) }) {
+                    switch await offPool({ Sockets.echo(to: addr, ttl: Int32(ttl), interface: interface, timeout: timeout) }) {
                     case .reply(let from, let kind, let ms):
                         HopResult(ttl: ttl, addr: from, rttMs: ms, reached: kind == .echoReply)
                     case .sendFailed(let e) where noRoute(e):
@@ -571,7 +666,7 @@ public final class ProbeEngine {
             for await r in group { if let r { results.append(r) } }
             return results
         }
-        guard !Task.isCancelled, settled else { return }
+        guard !Task.isCancelled, on.isDefault ? settled : stillMeasured(link) else { return }
         measurements.recordSweep(results, probe: s.probe, sentOn: link, start: start, end: Date().timeIntervalSince1970)
         lookUpNames(results.compactMap(\.addr))
     }

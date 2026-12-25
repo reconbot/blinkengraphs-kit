@@ -78,6 +78,8 @@ public struct Measurements: Sendable {
     private var traces: [Link: [Probe: HopTrace]] = [:]
     private var plans: [Link: [Probe: HopSweepPlan]] = [:]
     public private(set) var link = Link(interface: "none", gateway: nil)
+    /// The Links that are up, by the adapter name a Probe's `via` takes.
+    private var adapters: [String: Link] = [:]
     /// Every Link being measured, in the order the app ranks them; the default-route one too.
     private var active: [Link] = []
     private var pathUp = true
@@ -149,11 +151,25 @@ public struct Measurements: Sendable {
         if let t { history.route(at: Int(t.rounded(.down)), link: up ? link : nil) }
         guard link != self.link else { return false }
         self.link = link
-        notSent = [:]
+        // One set to an adapter isn't on this Link.
+        notSent = notSent.filter { $0.key.via != nil }
         publicAddress = [:]
         last = last.filter { $0.key.scheme.isLocal }
         return true
     }
+
+    /// The Links that are up, by adapter name: where a Probe with `via` runs. An app names
+    /// adapters one way throughout (spec rules/probe.md, "Parameters").
+    public mutating func setAdapters(_ up: [String: Link]) {
+        guard up != adapters else { return }
+        let before = adapters
+        adapters = up
+        notSent = notSent.filter { p, _ in p.via.map { before[$0] == up[$0] } ?? true }
+    }
+
+    /// The Link `probe` runs on: its `via` adapter's, else the followed one. Nil while its
+    /// adapter isn't up: it never falls back to another.
+    public func link(of probe: Probe) -> Link? { probe.via.map { adapters[$0] } ?? link }
 
     // MARK: - Pauses
 
@@ -198,11 +214,13 @@ public struct Measurements: Sendable {
     @discardableResult
     public mutating func commit(_ round: Round) -> Bool {
         guard !Pause.cuts(start: round.start, end: round.end, pauses) else { return false }
-        let current = round.link == link
+        let own = link(of: round.probe)
+        let current = own == round.link
         let rtt: Double?
         switch round.outcome {
         case .notSent(let why):
-            if current { notSent[round.probe] = why }
+            // With its adapter gone it has no Link, and that is what it has to say.
+            if current || own == nil { notSent[round.probe] = why }
             return true
         case .success(let ms, let details):
             rtt = ms
@@ -232,9 +250,9 @@ public struct Measurements: Sendable {
 
     public mutating func setUploadPeak(_ bps: Double) { uploadPeakBps = bps }
 
-    /// The TTLs the next sweep of `probe` sends on the current Link (rules/hop-trace.md).
+    /// The TTLs the next sweep of `probe` sends on its Link (rules/hop-trace.md).
     public mutating func sweepTTLs(_ probe: Probe, at: Double) -> ClosedRange<Int> {
-        let cfg = defaults.hopTrace
+        let cfg = defaults.hopTrace, link = link(of: probe) ?? link
         var plan = plans[link]?[probe] ?? HopSweepPlan(maxTtl: cfg.maxTtl, fullSweepEveryS: Double(cfg.fullSweepEveryS))
         let ttls = plan.ttls(at: at, pathLength: traces[link]?[probe]?.pathLength)
         plans[link, default: [:]][probe] = plan
@@ -329,9 +347,12 @@ public struct Measurements: Sendable {
             }
             return LinkState(link: l, stats: own, findings: findings)
         }
-        let traced = Set(schedule.filter { $0.probe.scheme == .trace }.map(\.probe))
+        var hops: [Probe: [HopRow]] = [:]
+        for s in schedule where s.probe.scheme == .trace {
+            hops[s.probe] = link(of: s.probe).flatMap { traces[$0]?[s.probe]?.table }
+        }
         return Snapshot(findings: findings, state: machine.state, diagnosticsOff: !on, stats: current.stats, notSent: notSent,
-                        hops: (traces[link] ?? [:]).filter { traced.contains($0.key) }.mapValues(\.table),
+                        hops: hops,
                         window: current.window, captivePortal: on && current.rules.portalSignal, publicAddress: publicAddress,
                         paused: paused(at: now), now: now, links: links,
                         walk: Verdict.walk(current.rules, state: machine.state, evidence: current.input.evidence,
@@ -392,11 +413,13 @@ public struct Measurements: Sendable {
         }
     }
 
+    /// `link`'s Probes, with the followed Link's those set to an adapter, each on its own Link.
     private func stats(on link: Link, now: Double) -> (stats: [Probe: ProbeStats], window: [Probe: [ProbeResult]]) {
         var stats: [Probe: ProbeStats] = [:], window: [Probe: [ProbeResult]] = [:]
         for s in schedule where !s.probe.scheme.isLocal {
+            guard let on = s.probe.via == nil ? link : self.link(of: s.probe), on == link || link == self.link else { continue }
             let windowS = s.windowSeconds(recent: Double(defaults.history.recentWindowS))
-            let raw = history.results(HistoryKey(link: link, probe: s.probe), after: Int.min, through: Int(now))
+            let raw = history.results(HistoryKey(link: on, probe: s.probe), after: Int.min, through: Int(now))
             let results = raw.map { ProbeResult(at: Double($0.at), rttMs: $0.rttMs) }
             if let st = ProbeStats.of(results, now: now, windowSeconds: windowS, rawSeconds: Double(history.rawSeconds)) {
                 stats[s.probe] = st

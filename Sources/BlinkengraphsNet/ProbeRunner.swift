@@ -17,10 +17,11 @@ public func offPool<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T
     }
 }
 
-/// One Round of one Probe on one Link, ready to send.
-/// The kind of interface a Link is, for Network.framework, which pins by type, not by index.
-public enum LinkKind: String, Sendable { case wifi = "Wi-Fi", cellular = "Cellular", wired = "Ethernet" }
+/// The kind of interface a Link is, for Network.framework, which pins by type, not by index. Its
+/// raw value is the adapter name a Probe's `via` takes on every Apple platform.
+public enum LinkKind: String, CaseIterable, Sendable { case wifi = "Wi-Fi", cellular = "Cellular", wired = "Ethernet" }
 
+/// One Round of one Probe on one Link, ready to send.
 public struct ProbeRun: Sendable {
     public var probe: Probe
     /// The host as an address: resolved for a name, the Link's for `gateway`. Unused by `dns://system`.
