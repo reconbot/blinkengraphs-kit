@@ -20,13 +20,13 @@ public struct PathLine: Equatable, Sendable {
 
     /// The line from Diagnostics' stats and hop tables, or nil without an Internet member that
     /// has stats. The target is the first Internet member in role order; the hops are the
-    /// first `trace-*` member's table.
+    /// first `trace-*` member's table that has a row.
     public init?(layout: ProbeLayout, stats: [Probe: ProbeStats], hops: [Probe: [HopRow]]) {
         let member = { (role: Role) in layout.entries.first { $0.role == role } }
         let internet = Role.allCases.filter(\.isInternet).compactMap(member)
         guard let target = internet.first(where: { stats[$0.probe] != nil }),
               let targetStats = stats[target.probe] else { return nil }
-        let table = [Role.traceIP4, .traceIP6].compactMap(member).lazy.compactMap { hops[$0.probe] }.first
+        let table = [Role.traceIP4, .traceIP6].compactMap(member).compactMap { hops[$0.probe] }.first { !$0.isEmpty }
         self.init(gateway: member(.gateway).flatMap { stats[$0.probe] }, target: targetStats,
                   label: target.label, hops: table)
     }
