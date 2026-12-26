@@ -292,10 +292,14 @@ public final class ProbeEngine {
     private func refreshRoutes() async {
         guard routes.tunnel != nil else { return tunnelRoutes = [:] }
         let nowS = Date().timeIntervalSince1970
-        let addresses = Set(schedule.compactMap { s -> String? in
-            s.probe.literalFamily != nil ? s.probe.host : resolved[Lookup(host: s.probe.host, family: s.probe.family)]?.address
-        }).filter { nowS - (tunnelRoutes[$0]?.at ?? -.infinity) >= 30 }
+        let addresses = Set(schedule.compactMap { address(of: $0.probe) }).filter { nowS - (tunnelRoutes[$0]?.at ?? -.infinity) >= 30 }
         for a in addresses { tunnelRoutes[a] = (await offPool { Sockets.routeInterface(to: a) }, nowS) }
+    }
+
+    /// The address `probe` is sent to: its own, or the one its name last resolved to. Nil before
+    /// the first lookup, for a name without one, and for `gateway`.
+    public func address(of probe: Probe) -> String? {
+        probe.literalFamily != nil ? probe.host : resolved[Lookup(host: probe.host, family: probe.family)]?.address
     }
 
     /// Resolves the names of `probes` that are new or older than 60 s, each in its Probe's `family`.
