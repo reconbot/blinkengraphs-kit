@@ -3,13 +3,14 @@ import BlinkengraphsCore
 
 struct HopTraceVector: Decodable {
     let hop_window: Int
+    let latency_window: Int
     let ticks: [[HopResult]]
     let expected: [HopRow]
 }
 
 @Test func hopTraceVectors() throws {
     for (name, v) in try Spec.vectors("hop-trace", as: HopTraceVector.self) {
-        var trace = HopTrace(hopWindow: v.hop_window)
+        var trace = HopTrace(hopWindow: v.hop_window, latencyWindow: v.latency_window)
         for tick in v.ticks { trace.record(sweep: tick) }
         let table = trace.table
         #expect(table.count == v.expected.count, "\(name) row count")
@@ -19,6 +20,7 @@ struct HopTraceVector: Decodable {
             #expect(close(got.lastMs, want.lastMs), "\(name) ttl \(want.ttl) last")
             #expect(close(got.bestMs, want.bestMs), "\(name) ttl \(want.ttl) best")
             #expect(close(got.avgMs, want.avgMs), "\(name) ttl \(want.ttl) avg")
+            #expect(close(got.p95Ms, want.p95Ms), "\(name) ttl \(want.ttl) p95")
             #expect(close(got.worstMs, want.worstMs), "\(name) ttl \(want.ttl) worst")
         }
     }
@@ -34,7 +36,7 @@ private struct HopLatencyVector: Decodable {
 /// spec rules/hop-trace.md, "Latency graph".
 @Test func hopLatencyVectors() throws {
     for (name, v) in try Spec.vectors("hop-latency", as: HopLatencyVector.self) {
-        var trace = HopTrace(hopWindow: v.hop_window)
+        var trace = HopTrace(hopWindow: v.hop_window, latencyWindow: 10)
         for tick in v.ticks { trace.record(sweep: tick) }
         #expect(trace.table.map { HopLatencyVector.Drawn(ttl: $0.ttl, rtts: $0.rtts) } == v.expected, "\(name)")
     }
@@ -48,7 +50,7 @@ private struct HopLatencyVector: Decodable {
 
 @Test func everyHopSharesOneLatencyScale() {
     func row(_ ttl: Int, _ rtts: [Double?]) -> HopRow {
-        HopRow(ttl: ttl, addr: "10.0.0.\(ttl)", sent: 2, loss: 0, lastMs: nil, bestMs: nil, avgMs: nil, worstMs: nil, rtts: rtts)
+        HopRow(ttl: ttl, addr: "10.0.0.\(ttl)", sent: 2, loss: 0, lastMs: nil, bestMs: nil, avgMs: nil, p95Ms: nil, worstMs: nil, rtts: rtts)
     }
     #expect(HopTrace.latencyTop([row(1, [2, nil]), row(2, [5, 38])]) == 50)
     #expect(HopTrace.latencyTop([]) == 1)
@@ -64,7 +66,7 @@ private struct HopDisplayVector: Decodable {
 /// spec rules/hop-trace.md, "Silent hops".
 @Test func hopDisplayVectors() throws {
     for (name, v) in try Spec.vectors("hop-display", as: HopDisplayVector.self) {
-        let rows = v.hops.map { HopRow(ttl: $0.ttl, addr: $0.addr, sent: 5, loss: 0, lastMs: nil, bestMs: nil, avgMs: nil, worstMs: nil) }
+        let rows = v.hops.map { HopRow(ttl: $0.ttl, addr: $0.addr, sent: 5, loss: 0, lastMs: nil, bestMs: nil, avgMs: nil, p95Ms: nil, worstMs: nil) }
         let shown = HopTrace.foldingSilentHops(rows).map { line -> HopDisplayVector.Shown in
             switch line {
             case .hop(let r): .init(ttl: r.ttl)

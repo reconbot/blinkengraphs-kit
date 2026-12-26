@@ -22,22 +22,23 @@ public struct HopRow: Codable, Equatable, Sendable {
     public var lastMs: Double?
     public var bestMs: Double?
     public var avgMs: Double?
+    public var p95Ms: Double?
     public var worstMs: Double?
     /// The latency graph: one entry per sweep, oldest first, nil where this hop timed out or
     /// wasn't sent to, so every row's entries line up (spec rules/hop-trace.md, "Latency graph").
     public var rtts: [Double?] = []
 
     public init(ttl: Int, addr: String?, sent: Int, loss: Double,
-                lastMs: Double?, bestMs: Double?, avgMs: Double?, worstMs: Double?, rtts: [Double?] = []) {
+                lastMs: Double?, bestMs: Double?, avgMs: Double?, p95Ms: Double?, worstMs: Double?, rtts: [Double?] = []) {
         self.ttl = ttl; self.addr = addr; self.sent = sent; self.loss = loss
-        self.lastMs = lastMs; self.bestMs = bestMs; self.avgMs = avgMs; self.worstMs = worstMs
+        self.lastMs = lastMs; self.bestMs = bestMs; self.avgMs = avgMs; self.p95Ms = p95Ms; self.worstMs = worstMs
         self.rtts = rtts
     }
 
     // `rtts` is left out: it is for drawing, and hop-table vectors don't carry it.
     enum CodingKeys: String, CodingKey {
         case ttl, addr, sent, loss
-        case lastMs = "last_ms", bestMs = "best_ms", avgMs = "avg_ms", worstMs = "worst_ms"
+        case lastMs = "last_ms", bestMs = "best_ms", avgMs = "avg_ms", p95Ms = "p95_ms", worstMs = "worst_ms"
     }
 }
 
@@ -50,10 +51,14 @@ public struct HopTrace: Sendable {
     }
 
     public let hopWindow: Int
+    /// How many of a Hop's newest results `p95Ms` reads.
+    public let latencyWindow: Int
     private var hops: [Int: Hop] = [:]
     private var sweeps = 0
 
-    public init(hopWindow: Int) { self.hopWindow = hopWindow }
+    public init(hopWindow: Int, latencyWindow: Int) {
+        self.hopWindow = hopWindow; self.latencyWindow = latencyWindow
+    }
 
     /// The lowest TTL at which the Target answered, once known.
     public var pathLength: Int? {
@@ -150,6 +155,7 @@ public struct HopTrace: Sendable {
                 lastMs: hop.results.last?.result.rttMs,
                 bestMs: replies.min(),
                 avgMs: replies.isEmpty ? nil : replies.reduce(0, +) / Double(replies.count),
+                p95Ms: Aggregate.p95.value(ofSamples: hop.results.suffix(latencyWindow).compactMap(\.result.rttMs)),
                 worstMs: replies.max(),
                 rtts: rtts
             )

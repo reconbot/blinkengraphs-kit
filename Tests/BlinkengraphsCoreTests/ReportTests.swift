@@ -36,10 +36,10 @@ private func input() -> ReportInput {
         stats: [probe("icmp://1.1.1.1"): ProbeStats(loss: 0.04, rttMs: 15, baselineMs: 14, jitterMs: 1.25)],
         notSent: [probe("icmp://gateway"): .denied],
         hops: [probe("trace://1.1.1.1"): [
-            HopRow(ttl: 1, addr: "192.168.1.1", sent: 10, loss: 0, lastMs: 10, bestMs: 9, avgMs: 10, worstMs: 12),
-            HopRow(ttl: 2, addr: "96.246.46.1", sent: 10, loss: 0.1, lastMs: 14, bestMs: 13, avgMs: 14, worstMs: 20),
-            HopRow(ttl: 3, addr: nil, sent: 10, loss: 1, lastMs: nil, bestMs: nil, avgMs: nil, worstMs: nil),
-            HopRow(ttl: 4, addr: nil, sent: 10, loss: 1, lastMs: nil, bestMs: nil, avgMs: nil, worstMs: nil),
+            HopRow(ttl: 1, addr: "192.168.1.1", sent: 10, loss: 0, lastMs: 10, bestMs: 9, avgMs: 10, p95Ms: 12, worstMs: 12),
+            HopRow(ttl: 2, addr: "96.246.46.1", sent: 10, loss: 0.1, lastMs: 14, bestMs: 13, avgMs: 14, p95Ms: 20, worstMs: 20),
+            HopRow(ttl: 3, addr: nil, sent: 10, loss: 1, lastMs: nil, bestMs: nil, avgMs: nil, p95Ms: nil, worstMs: nil),
+            HopRow(ttl: 4, addr: nil, sent: 10, loss: 1, lastMs: nil, bestMs: nil, avgMs: nil, p95Ms: nil, worstMs: nil),
         ]],
         names: ["192.168.1.1": "unifi.rbrtr.net", "96.246.46.1": "lo0-100.nycm.verizon-gni.net"],
         targets: targets

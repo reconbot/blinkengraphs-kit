@@ -43,7 +43,7 @@ public struct PathLine: Equatable, Sendable {
             // Loss at a middle hop the target doesn't share is a router rate-limiting replies
             // to traces, not loss on the path (RFC 4443 §2.4(f)).
             let loss = losing ? hop.loss : 0
-            stops.append(Stop(kind: .isp, rttMs: hop.avgMs, loss: loss, severity: Self.severity(loss), hop: hop))
+            stops.append(Stop(kind: .isp, rttMs: hop.p95Ms, loss: loss, severity: Self.severity(loss), hop: hop))
         }
         stops.append(Stop(kind: .target, rttMs: target.rttMs, loss: target.loss,
                           severity: Self.severity(target.loss), label: label))
