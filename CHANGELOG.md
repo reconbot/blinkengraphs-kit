@@ -1,5 +1,19 @@
 # Changelog
 
+## [7.2.0](https://github.com/reconbot/blinkengraphs-kit/compare/v7.1.0...v7.2.0) (2026-12-26)
+
+
+### Features
+
+* the engine can keep History in memory only ([#49](https://github.com/reconbot/blinkengraphs-kit/issues/49)) ([95fa27f](https://github.com/reconbot/blinkengraphs-kit/commit/95fa27f9921f9bb1705cb95fec2971022167fbbd))
+* the engine tells which address a Probe is sent to ([#52](https://github.com/reconbot/blinkengraphs-kit/issues/52)) ([ab728ea](https://github.com/reconbot/blinkengraphs-kit/commit/ab728eacb4ade9df8eaea8cd9b8133baee55f2ed))
+* the Verdict can judge the internet by more than one host ([#53](https://github.com/reconbot/blinkengraphs-kit/issues/53)) ([99a88d7](https://github.com/reconbot/blinkengraphs-kit/commit/99a88d754ffdf03d714dd4caef98cf6a1c87c4d4))
+
+
+### Bug Fixes
+
+* loss on the local network is not blamed on the ISP ([#54](https://github.com/reconbot/blinkengraphs-kit/issues/54)) ([593cb7c](https://github.com/reconbot/blinkengraphs-kit/commit/593cb7c362f08f2aaff241a310313d2ea2a60af2))
+
 ## [7.1.0](https://github.com/reconbot/blinkengraphs-kit/compare/v7.0.0...v7.1.0) (2026-12-26)
 
 
