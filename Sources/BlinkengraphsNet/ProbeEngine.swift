@@ -33,7 +33,7 @@ public final class ProbeEngine {
     public var episodes: Episodes { measurements.episodes }
 
     @ObservationIgnored private var measurements: Measurements
-    @ObservationIgnored private let store: HistoryStore
+    @ObservationIgnored private let store: HistoryStore?
     @ObservationIgnored private var loaded = false
     /// How often History reaches disk while measuring; the spec allows at most 10 s.
     public static let saveEvery: Duration = .seconds(5)
@@ -62,8 +62,9 @@ public final class ProbeEngine {
     public static let slowMs = 10_000
 
     /// `supports` drops the Probes this app can't send; `resumeSettle` is how much longer the
-    /// Pause lasts after a resume (spec rules/history.md, "Pauses").
-    public init(defaults: Defaults, config: ProbeConfig, store: HistoryStore, resumeSettle: Double,
+    /// Pause lasts after a resume (spec rules/history.md, "Pauses"). Without a `store`, History lives
+    /// in memory and ends with the process.
+    public init(defaults: Defaults, config: ProbeConfig, store: HistoryStore?, resumeSettle: Double,
                 supports: @escaping (Probe) -> Bool = { _ in true }) {
         self.defaults = defaults
         self.config = config
@@ -157,8 +158,8 @@ public final class ProbeEngine {
         let store = store
         publish()
         return Task {
-            await store.append(records, now: Int(now))
-            await store.saveEpisodes(episodes)
+            await store?.append(records, now: Int(now))
+            await store?.saveEpisodes(episodes)
         }
     }
 
@@ -211,6 +212,7 @@ public final class ProbeEngine {
     /// file is rewritten to what retention keeps. History that crashes this twice in a row is deleted.
     private func load() async {
         guard !loaded else { return }
+        guard let store else { return loaded = true }
         let records = await store.load()
         let episodes = await store.loadEpisodes()
         var history = History(defaults: defaults)
@@ -235,9 +237,9 @@ public final class ProbeEngine {
             measurements.mark(at: now)
             records += measurements.takeUnsaved()
         }
-        await store.append(records, now: Int(now))
-        await store.saveEpisodes(measurements.episodes.list)
-        await store.prune(rawCutoff: measurements.history.rawCutoff(now: Int(now)))
+        await store?.append(records, now: Int(now))
+        await store?.saveEpisodes(measurements.episodes.list)
+        await store?.prune(rawCutoff: measurements.history.rawCutoff(now: Int(now)))
     }
 
     /// Rounds on the spec's fixed grid (RoundClock); `work` gets each Round's start.
