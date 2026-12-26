@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.1.1](https://github.com/reconbot/blinkengraphs-kit/compare/v6.1.0...v6.1.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* a Probe set to an adapter goes on while the default route settles or is down ([#41](https://github.com/reconbot/blinkengraphs-kit/issues/41)) ([670206b](https://github.com/reconbot/blinkengraphs-kit/commit/670206b0168a72304475f73d5fecba29d0b96cff))
+
 ## [6.1.0](https://github.com/reconbot/blinkengraphs-kit/compare/v6.0.0...v6.1.0) (2026-12-25)
 
 
