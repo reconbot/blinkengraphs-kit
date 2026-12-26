@@ -1,5 +1,5 @@
 import Testing
-import BlinkengraphsCore
+@testable import BlinkengraphsCore
 
 private struct PathVector: Decodable {
     struct Stat: Decodable { var rtt_ms: Double?; var loss: Double }
@@ -11,22 +11,54 @@ private struct PathVector: Decodable {
     let expected: [Stop]
 }
 
+private struct PathInputsVector: Decodable {
+    struct Listed: Decodable { var role: Role?; var url: Probe; var stat: PathVector.Stat? }
+    struct Path: Decodable { var target: Probe; var stops: [PathVector.Stop] }
+    let probes: [Listed]
+    let hops: [String: [PathVector.Hop]]
+    let expected: Path?
+}
+
+private func stats(_ s: PathVector.Stat) -> ProbeStats {
+    ProbeStats(loss: s.loss, rttMs: s.rtt_ms, baselineMs: nil, jitterMs: nil)
+}
+
+private func rows(_ hops: [PathVector.Hop]) -> [HopRow] {
+    hops.map {
+        HopRow(ttl: $0.ttl, addr: $0.addr, sent: 10, loss: $0.loss, lastMs: $0.avg_ms, bestMs: $0.avg_ms,
+               avgMs: $0.avg_ms, worstMs: $0.avg_ms)
+    }
+}
+
+private func expect(_ line: PathLine, _ expected: [PathVector.Stop], _ name: String) {
+    #expect(line.stops.map(\.kind.rawValue) == expected.map(\.stop), "\(name) stops")
+    for (got, want) in zip(line.stops, expected) {
+        #expect(close(got.rttMs, want.rtt_ms), "\(name) \(want.stop) rtt")
+        #expect(close(got.loss, want.loss), "\(name) \(want.stop) loss")
+        #expect(got.severity.rawValue.lowercased() == want.severity, "\(name) \(want.stop) severity")
+        #expect(got.hop?.ttl == want.ttl, "\(name) \(want.stop) ttl")
+    }
+}
+
 /// spec rules/path.md
 @Test func pathVectors() throws {
     for (name, v) in try Spec.vectors("path", as: PathVector.self) {
-        let stat = { (s: PathVector.Stat) in ProbeStats(loss: s.loss, rttMs: s.rtt_ms, baselineMs: nil, jitterMs: nil) }
-        let hops = v.hops?.map {
-            HopRow(ttl: $0.ttl, addr: $0.addr, sent: 10, loss: $0.loss, lastMs: $0.avg_ms, bestMs: $0.avg_ms,
-                   avgMs: $0.avg_ms, worstMs: $0.avg_ms)
+        expect(PathLine(gateway: v.gateway.map(stats), target: stats(v.target), hops: v.hops.map(rows)), v.expected, name)
+    }
+}
+
+/// spec rules/path.md, "Inputs". Each Probe's URL is its label, which names the target.
+@Test func pathInputsVectors() throws {
+    for (name, v) in try Spec.vectors("path-inputs", as: PathInputsVector.self) {
+        var layout = ProbeLayout([])
+        layout.entries = v.probes.enumerated().map { slot, p in
+            .init(probe: p.url, label: p.url.url, role: p.role, family: nil, graphed: true, slot: slot)
         }
-        let line = PathLine(gateway: v.gateway.map(stat), target: stat(v.target), hops: hops)
-        #expect(line.stops.map(\.kind.rawValue) == v.expected.map(\.stop), "\(name) stops")
-        for (got, want) in zip(line.stops, v.expected) {
-            #expect(close(got.rttMs, want.rtt_ms), "\(name) \(want.stop) rtt")
-            #expect(close(got.loss, want.loss), "\(name) \(want.stop) loss")
-            #expect(got.severity.rawValue.lowercased() == want.severity, "\(name) \(want.stop) severity")
-            #expect(got.hop?.ttl == want.ttl, "\(name) \(want.stop) ttl")
-        }
+        let measured = v.probes.compactMap { p in p.stat.map { (p.url, stats($0)) } }
+        let hops = Dictionary(uniqueKeysWithValues: v.probes.compactMap { p in v.hops[p.url.url].map { (p.url, rows($0)) } })
+        let line = PathLine(layout: layout, stats: Dictionary(uniqueKeysWithValues: measured), hops: hops)
+        #expect(line?.stops.last?.label == v.expected?.target.url, "\(name) target")
+        if let line, let want = v.expected { expect(line, want.stops, name) }
     }
 }
 
