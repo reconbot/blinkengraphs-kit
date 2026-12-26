@@ -10,8 +10,8 @@ This repository is for developers. It implements the [spec](https://github.com/r
 
 | Product | Contents |
 |---|---|
-| `BlinkengraphsCore` | Probe stats, Hop Trace, which Link each Probe uses, Meter scaling, History, defaults and the Verdict. Foundation only, so it also runs on Linux |
-| `BlinkengraphsNet` | The network Probes, their scheduling and lookups on Apple platforms |
+| `BlinkengraphsCore` | Probe stats, Hop Trace, which Link each Probe uses, Meter scaling, History, defaults, Themes and the Verdict. Foundation only, so it also runs on Linux |
+| `BlinkengraphsNet` | The network Probes, their scheduling and lookups, and watching each Link, on Apple platforms |
 
 ## Use
 

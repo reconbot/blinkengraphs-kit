@@ -194,3 +194,16 @@ private func reasons(_ r: ProbeRoutes, _ url: String, at: Double, name: ProbeRou
     #expect(sent(r, "icmp://1.1.1.1", at: 220.5).isEmpty)
     #expect(sent(r, "icmp://1.1.1.1", at: 221) == ["1.1.1.1 on 0"])
 }
+
+// MARK: - What an app can send
+
+@Test func anAppSendsOnlyWhatTheEngineCanAndItsAdaptersAllow() {
+    func ok(_ url: String) -> Bool { Probe(url)!.isSendable(on: [.wifi, .wired]) }
+    #expect(ok("icmp://1.1.1.1"))
+    #expect(ok("trace://1.1.1.1?via=Wi-Fi"))
+    #expect(!ok("icmp://1.1.1.1?via=Cellular"))
+    #expect(!ok("icmp://1.1.1.1?via=en0"))
+    #expect(!ok("trace://1.1.1.1?proto=tcp:443"))
+    #expect(!ok("cpu://"))
+    #expect(ok("dns://1.1.1.1?type=AAAA"))
+}

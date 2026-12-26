@@ -41,6 +41,15 @@ public struct LinkPath: Equatable, Sendable {
     }
 }
 
+extension Probe {
+    /// Whether the kit's `ProbeEngine` can send it from an app that offers `adapters`: a network
+    /// Probe whose `via` is one of them, a Hop Trace by ICMP only, and a DNS record type it can encode.
+    public func isSendable(on adapters: [LinkKind]) -> Bool {
+        !scheme.isLocal && (via.map { name in adapters.contains { $0.rawValue == name } } ?? true) && traceTCPPort == nil
+            && (scheme != .dns || DNSRecord.code(recordType) != nil)
+    }
+}
+
 /// Which Link each Probe goes out on, and when that Link may be measured (ADR 0011). The app's
 /// path watchers report to it; `round` answers with what to send.
 ///

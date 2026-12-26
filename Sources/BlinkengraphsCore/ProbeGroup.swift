@@ -127,6 +127,14 @@ public struct Diagnostics: Codable, Equatable, Sendable {
 
     public func member(_ role: Role) -> Member? { members.first { $0.role == role } }
 
+    /// Where Sign in sends the browser: the Captive-portal member's URL, even with the member
+    /// off, which a portal intercepts with its sign-in page (spec rules/verdict.md, Captive
+    /// Portal). Nil unless it is plain web.
+    public var signInURL: URL? {
+        guard let probe = member(.captivePortal)?.entry.url, probe.scheme == .http || probe.scheme == .https else { return nil }
+        return URL(string: probe.url)
+    }
+
     /// A saved Diagnostics made whole against the defaults: one member per role in role order,
     /// the saved one where its role accepts its URL, else the default.
     public func normalized(defaults: Diagnostics) -> Diagnostics {
