@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.1.2](https://github.com/reconbot/blinkengraphs-kit/compare/v6.1.1...v6.1.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* the Path skips a trace member whose hop table is empty ([#43](https://github.com/reconbot/blinkengraphs-kit/issues/43)) ([abff64a](https://github.com/reconbot/blinkengraphs-kit/commit/abff64a298b18292a459f152d7b5c47c99833c9b))
+
 ## [6.1.1](https://github.com/reconbot/blinkengraphs-kit/compare/v6.1.0...v6.1.1) (2026-12-26)
 
 
