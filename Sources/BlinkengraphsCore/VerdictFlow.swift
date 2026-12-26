@@ -96,6 +96,22 @@ private struct Facts {
     /// Through a VPN, what would blame the ISP is the tunnel or its exit.
     var blame: FaultDomain { vpn ? .vpn : .isp }
     var gatewayLoss: Double { gateway.map(\.stat.loss).max() ?? 0 }
+    /// Rule 2 fires.
+    var lanUnstable: Bool { gatewayLoss >= 0.05 }
+    /// spec rules/verdict.md, "Loss past the Gateway".
+    func past(_ m: Measured) -> Double {
+        guard lanUnstable, gatewayLoss < 1 else { return m.stat.loss }
+        return max(0, 1 - (1 - m.stat.loss) / (1 - gatewayLoss))
+    }
+    /// The local network loses most of what the Internet members do.
+    var lanExplainsCrit: Bool {
+        gatewayLoss >= 0.2 && gatewayLoss < 1 && !internet.isEmpty
+            && internet.allSatisfy { $0.stat.loss >= 0.05 } && worst.stat.loss >= 0.2 && past(best) <= gatewayLoss
+    }
+    /// For a step's detail: what of a member's loss is past the Gateway, while that differs.
+    func pastText(_ m: Measured) -> String {
+        lanUnstable && gatewayLoss < 1 ? "\(m.lost), \(Verdict.pct(past(m))) past the Gateway" : m.lost
+    }
     var gatewayName: String { gateway.first?.url ?? "gateway" }
     func bestLoss(_ ms: [Measured]) -> Double { ms.map(\.stat.loss).min() ?? 1 }
     // Among equals the first in role order.
@@ -216,7 +232,7 @@ extension Verdict {
             guard !f.gateway.isEmpty else { return .skipped("no Gateway measured") }
             let detail = "\(f.gatewayName) \(pct(f.gatewayLoss)) lost; 5% or more is unstable"
             guard f.gatewayLoss >= 0.05 else { return .passed(detail) }
-            return .fired(detail, .lanUnstable, .lan, .warn, "Local network unstable: gateway losing \(pct(f.gatewayLoss))")
+            return .fired(detail, .lanUnstable, .lan, f.lanExplainsCrit ? .crit : .warn, "Local network unstable: gateway losing \(pct(f.gatewayLoss))")
         },
         // A sign-in page explains Internet loss and hijacks DNS.
         FlowRule(.lan, .signIn, "No sign-in page", exit: .verdict, reads: { $0 == .captivePortal }) { f in
@@ -253,13 +269,15 @@ extension Verdict {
         },
         // 3
         FlowRule(.internet, .internet, "Internet reachable", exit: .dns, reads: \.isInternet) { f in
-            let detail = "best Internet \(f.best.lost); 50% or more is unreachable"
-            guard f.best.stat.loss >= 0.5 else { return .passed(detail) }
+            let detail = "best Internet \(f.pastText(f.best)); 50% or more is unreachable"
+            guard f.past(f.best) >= 0.5 else { return .passed(detail) }
             return .fired(detail, .internetUnreachable, f.blame, .crit, f.vpn
                 ? "Internet unreachable through VPN: VPN or its exit problem"
                 : f.gateway.isEmpty
                     ? "Internet unreachable, gateway not measured: ISP or WAN problem"
-                    : "Gateway OK, internet unreachable: ISP or WAN problem")
+                    : f.lanUnstable
+                        ? "Internet unreachable past the gateway: ISP or WAN problem"
+                        : "Gateway OK, internet unreachable: ISP or WAN problem")
         },
         // 4
         FlowRule(.internet, .ping, "Ping not filtered", exit: .dns, reads: \.isInternet) { f in
@@ -277,17 +295,18 @@ extension Verdict {
         FlowRule(.internet, .isp, "ISP not losing packets", exit: .dns, reads: \.isInternet) { f in
             let worst = f.worst, loss = pct(worst.stat.loss)
             guard worst.stat.loss >= 0.05 else { return .passed("every Internet member under 5% lost") }
-            let detail = "worst \(worst.lost); every Internet member at 5% or more blames the ISP"
-            guard f.internet.allSatisfy({ $0.stat.loss >= 0.05 }) else { return .passed(detail) }
-            return .fired(detail, .ispLoss, f.blame, worst.stat.loss >= 0.2 ? .crit : .warn, f.vpn
+            let detail = "worst \(f.pastText(worst)); every Internet member at 5% or more blames the ISP"
+            guard f.internet.allSatisfy({ f.past($0) >= 0.05 }) else { return .passed(detail) }
+            return .fired(detail, .ispLoss, f.blame, f.past(worst) >= 0.2 ? .crit : .warn, f.vpn
                 ? "\(worst.url) losing \(loss) through VPN: VPN or its exit problem"
-                : "\(f.gateway.isEmpty ? "" : "Gateway OK, ")\(worst.url) losing \(loss): ISP problem")
+                : "\(f.gateway.isEmpty || f.lanUnstable ? "" : "Gateway OK, ")\(worst.url) losing \(loss): ISP problem")
         },
         // 6: compares hosts, not members. ICMP lost to a host whose HTTPS is fine is not that
         // host's problem.
         FlowRule(.internet, .hosts, "Every host answers", exit: .dns, reads: \.isInternet) { f in
             let worst = f.worst
             guard worst.stat.loss >= 0.05 else { return .passed("every Internet member under 5% lost") }
+            guard f.past(worst) >= 0.05 else { return .passed("worst \(worst.lost), no more than the Gateway loses") }
             guard let good = f.internet.first(where: { $0.stat.loss < 0.05 && $0.host != worst.host })
             else { return .passed("worst \(worst.lost), but no member on another host is fine") }
             return .fired("worst \(worst.lost); \(good.lost) on another host is fine", .remoteLoss, .remote, .warn,
