@@ -64,6 +64,8 @@ public struct Measurements: Sendable {
         public var links: [LinkState] = []
         /// The rules as the Verdict checked them, before Settling; empty when Diagnostics is off.
         public var walk: [RuleStep] = []
+        /// The stats the Verdict read for each role: with more than one reference, the one losing least.
+        public var judged: [Role: ProbeStats] = [:]
     }
 
     /// One active Link's state, judged on its own Probes.
@@ -357,7 +359,8 @@ public struct Measurements: Sendable {
                         window: current.window, captivePortal: on && current.rules.portalSignal, publicAddress: publicAddress,
                         paused: paused(at: now), now: now, links: links,
                         walk: Verdict.walk(current.rules, state: machine.state, evidence: current.input.evidence,
-                                           members: schedule.compactMap { s in s.role.map { .init(role: $0, probe: s.probe) } }))
+                                           members: schedule.compactMap { s in s.role.map { .init(role: $0, probe: s.probe) } }),
+                        judged: Dictionary(uniqueKeysWithValues: current.rules.diagnostics.compactMap { m in m.stat.map { (m.role, $0) } }))
     }
 
     /// What the rules and the state machine read at `now`.
@@ -401,8 +404,10 @@ public struct Measurements: Sendable {
     /// carries its stats; a local member and the Captive-portal member their last details. The
     /// Hop Trace and Public Address members feed the Panel, not the Verdict.
     private func members(_ stats: [Probe: ProbeStats]) -> [VerdictInput.Member] {
-        schedule.compactMap { s -> VerdictInput.Member? in
-            guard let role = s.role, let url = diagnostics.member(role)?.entry.url else { return nil }
+        let all = schedule.compactMap { s -> VerdictInput.Member? in
+            guard let role = s.role else { return nil }
+            // As written: `via` is Diagnostics', and `net://auto` keeps its name.
+            let url = role.isInternet ? s.probe.with(via: nil) : diagnostics.member(role)?.entry.url ?? s.probe
             switch role {
             case .gateway, .icmpIP4, .icmpIP6, .httpsIP4, .httpsIP6, .systemDNS, .directDNS:
                 return stats[s.probe].map { VerdictInput.Member(role: role, url: url, stat: $0) }
@@ -411,6 +416,11 @@ public struct Measurements: Sendable {
             case .traceIP4, .traceIP6, .publicIP4, .publicIP6:
                 return nil
             }
+        }
+        // One per role. Its references run side by side, and the internet works if any answers.
+        return all.reduce(into: []) { kept, m in
+            guard let i = kept.firstIndex(where: { $0.role == m.role }) else { return kept.append(m) }
+            if let loss = m.stat?.loss, let best = kept[i].stat?.loss, loss < best { kept[i] = m }
         }
     }
 

@@ -200,10 +200,17 @@ public struct ScheduledProbe: Equatable, Sendable, Identifiable {
 public struct ProbeConfig: Codable, Equatable, Sendable {
     public var diagnostics: Diagnostics
     public var groups: [ProbeGroup]
+    /// Probes that take an Internet member's role in place of its own URL, for an app that judges
+    /// the internet by more than one host (ADR 0013). They run while the member is on, on its Link
+    /// and at its interval unless they set one; the Verdict reads the one losing least. The app sets
+    /// this each launch, so it is not saved.
+    public var references: [Role: [ProbeEntry]] = [:]
 
-    public init(diagnostics: Diagnostics, groups: [ProbeGroup]) {
-        self.diagnostics = diagnostics; self.groups = groups
+    public init(diagnostics: Diagnostics, groups: [ProbeGroup], references: [Role: [ProbeEntry]] = [:]) {
+        self.diagnostics = diagnostics; self.groups = groups; self.references = references
     }
+
+    enum CodingKeys: String, CodingKey { case diagnostics, groups }
 
     /// The Probes to run, Diagnostics members first in role order, then the groups' in theirs.
     /// A shared Probe runs at the shortest interval among the groups that list it and are on,
@@ -223,6 +230,14 @@ public struct ProbeConfig: Codable, Equatable, Sendable {
         }
         if diagnostics.enabled {
             for m in diagnostics.members {
+                if m.role.isInternet, m.entry.isOn, let hosts = references[m.role], !hosts.isEmpty {
+                    for var host in hosts {
+                        host.intervalMs = host.intervalMs ?? m.entry.intervalMs
+                        host.timeoutMs = host.timeoutMs ?? m.entry.timeoutMs
+                        add(host, probe: host.url.with(via: diagnostics.via), groupMs: diagnostics.intervalMs, role: m.role)
+                    }
+                    continue
+                }
                 // `net://auto` follows Diagnostics' `via` too.
                 let probe = m.role == .net && m.entry.url.host == "auto" && diagnostics.via != "auto"
                     ? Probe("net://\(diagnostics.via)") ?? m.entry.url
