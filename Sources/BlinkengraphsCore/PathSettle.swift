@@ -14,7 +14,8 @@ public struct PathSettle: Sendable {
 
     public let quiet: Double
     private var route: Route?
-    private var since = 0.0
+    /// When the route last changed.
+    private(set) var since = 0.0
 
     public init(quiet: Double) { self.quiet = quiet }
 

@@ -6,6 +6,10 @@ import Darwin
 import Foundation
 
 public typealias ProbeOutcome = Measurements.Outcome
+/// They moved to BlinkengraphsCore (ADR 0011); an app file that imports only this module still finds them.
+public typealias LinkKind = BlinkengraphsCore.LinkKind
+public typealias LinkPath = BlinkengraphsCore.LinkPath
+public typealias RoutePath = BlinkengraphsCore.RoutePath
 
 /// A send that fails because no route exists for the host's IP version.
 public func noRoute(_ e: Int32) -> Bool { e == ENETUNREACH || e == EAFNOSUPPORT || e == EADDRNOTAVAIL }
@@ -16,10 +20,6 @@ public func offPool<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T
         DispatchQueue.global(qos: .utility).async { cont.resume(returning: work()) }
     }
 }
-
-/// The kind of interface a Link is, for Network.framework, which pins by type, not by index. Its
-/// raw value is the adapter name a Probe's `via` takes on every Apple platform.
-public enum LinkKind: String, CaseIterable, Sendable { case wifi = "Wi-Fi", cellular = "Cellular", wired = "Ethernet" }
 
 /// One Round of one Probe on one Link, ready to send.
 public struct ProbeRun: Sendable {
