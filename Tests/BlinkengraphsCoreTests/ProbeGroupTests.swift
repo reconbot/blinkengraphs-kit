@@ -138,3 +138,11 @@ private struct NormalizeFile: Decodable {
     #expect(layout.addresses == ["1.1.1.1", "2606:4700:4700::1111"])
     #expect(layout.entries.map(\.slot) == Array(0..<Role.allCases.count))
 }
+
+@Test func signInOpensTheCaptivePortalMembersURL() throws {
+    var diagnostics = try Defaults.decode(Spec.file("defaults.json")).diagnostics
+    let url = try #require(diagnostics.member(.captivePortal)).entry.url.url
+    #expect(diagnostics.signInURL?.absoluteString == url)
+    diagnostics.members.removeAll { $0.role == .captivePortal }
+    #expect(diagnostics.signInURL == nil)
+}
