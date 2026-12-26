@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.1.0](https://github.com/reconbot/blinkengraphs-kit/compare/v7.0.0...v7.1.0) (2026-12-26)
+
+
+### Features
+
+* the code both apps copied, in one tested place ([#47](https://github.com/reconbot/blinkengraphs-kit/issues/47)) ([6cafd3e](https://github.com/reconbot/blinkengraphs-kit/commit/6cafd3e5044d1d33c832f3bc54030247fb55f5fe))
+
 ## [7.0.0](https://github.com/reconbot/blinkengraphs-kit/compare/v6.1.2...v7.0.0) (2026-12-26)
 
 
