@@ -1,5 +1,16 @@
 # Changelog
 
+## [7.0.0](https://github.com/reconbot/blinkengraphs-kit/compare/v6.1.2...v7.0.0) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* ProbeStats.of takes latencySeconds, HopTrace takes latencyWindow, HopRow gains p95Ms, and ShownLatency.value no longer takes stats.
+
+### Features
+
+* latency is p95 of the last 10 s ([#45](https://github.com/reconbot/blinkengraphs-kit/issues/45)) ([44d76f4](https://github.com/reconbot/blinkengraphs-kit/commit/44d76f4dd1d1853060fb3a21021c824a8ff5fc33))
+
 ## [6.1.2](https://github.com/reconbot/blinkengraphs-kit/compare/v6.1.1...v6.1.2) (2026-12-26)
 
 
