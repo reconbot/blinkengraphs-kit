@@ -267,7 +267,8 @@ public struct Measurements: Sendable {
             return commit(Round(start: start, end: end, link: link, probe: probe, outcome: .notSent(.unreachable)))
         }
         guard !Pause.cuts(start: start, end: end, pauses) else { return false }
-        var trace = traces[link]?[probe] ?? HopTrace(hopWindow: defaults.hopTrace.hopWindow)
+        var trace = traces[link]?[probe] ?? HopTrace(
+            hopWindow: defaults.hopTrace.hopWindow, latencyWindow: defaults.hopTrace.latencyWindow)
         trace.record(sweep: results.map { r in
             var r = r
             r.rttMs = r.rttMs.map(RTT.recorded)
@@ -419,9 +420,11 @@ public struct Measurements: Sendable {
         for s in schedule where !s.probe.scheme.isLocal {
             guard let on = s.probe.via == nil ? link : self.link(of: s.probe), on == link || link == self.link else { continue }
             let windowS = s.windowSeconds(recent: Double(defaults.history.recentWindowS))
+            let latencyS = s.windowSeconds(recent: Double(defaults.history.latencyWindowS))
             let raw = history.results(HistoryKey(link: on, probe: s.probe), after: Int.min, through: Int(now))
             let results = raw.map { ProbeResult(at: Double($0.at), rttMs: $0.rttMs) }
-            if let st = ProbeStats.of(results, now: now, windowSeconds: windowS, rawSeconds: Double(history.rawSeconds)) {
+            if let st = ProbeStats.of(results, now: now, windowSeconds: windowS, latencySeconds: latencyS,
+                                      rawSeconds: Double(history.rawSeconds)) {
                 stats[s.probe] = st
                 window[s.probe] = results.filter { $0.at > now - windowS }
             }

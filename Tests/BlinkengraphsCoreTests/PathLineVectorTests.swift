@@ -3,7 +3,7 @@ import Testing
 
 private struct PathVector: Decodable {
     struct Stat: Decodable { var rtt_ms: Double?; var loss: Double }
-    struct Hop: Decodable { var ttl: Int; var addr: String?; var loss: Double; var avg_ms: Double? }
+    struct Hop: Decodable { var ttl: Int; var addr: String?; var loss: Double; var p95_ms: Double? }
     struct Stop: Decodable { var stop: String; var rtt_ms: Double?; var loss: Double?; var severity: String; var ttl: Int? }
     let gateway: Stat?
     let target: Stat
@@ -25,8 +25,8 @@ private func stats(_ s: PathVector.Stat) -> ProbeStats {
 
 private func rows(_ hops: [PathVector.Hop]) -> [HopRow] {
     hops.map {
-        HopRow(ttl: $0.ttl, addr: $0.addr, sent: 10, loss: $0.loss, lastMs: $0.avg_ms, bestMs: $0.avg_ms,
-               avgMs: $0.avg_ms, worstMs: $0.avg_ms)
+        HopRow(ttl: $0.ttl, addr: $0.addr, sent: 10, loss: $0.loss, lastMs: $0.p95_ms, bestMs: $0.p95_ms,
+               avgMs: $0.p95_ms, p95Ms: $0.p95_ms, worstMs: $0.p95_ms)
     }
 }
 
@@ -68,7 +68,7 @@ private func expect(_ line: PathLine, _ expected: [PathVector.Stop], _ name: Str
     let role = { (r: Role) in layout.entries.first { $0.role == r }!.probe }
     let ok = ProbeStats(loss: 0, rttMs: 10, baselineMs: nil, jitterMs: nil)
     let hop = { (ttl: Int, addr: String) in
-        HopRow(ttl: ttl, addr: addr, sent: 10, loss: 0, lastMs: 5, bestMs: 5, avgMs: 5, worstMs: 5)
+        HopRow(ttl: ttl, addr: addr, sent: 10, loss: 0, lastMs: 5, bestMs: 5, avgMs: 5, p95Ms: 5, worstMs: 5)
     }
     // icmp-ip4 has no stats on an IPv6-only path: the next Internet member is the target, and
     // the IPv6 trace, the only one with a table, gives the ISP stop.

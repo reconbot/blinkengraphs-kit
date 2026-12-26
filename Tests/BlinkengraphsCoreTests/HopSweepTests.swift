@@ -19,7 +19,7 @@ import BlinkengraphsCore
 
 @Test func aFullSweepKeepsThePathLength() {
     // Past the Target (TTL 3), every TTL is answered by the Target itself.
-    var trace = HopTrace(hopWindow: 60)
+    var trace = HopTrace(hopWindow: 60, latencyWindow: 10)
     trace.record(sweep: (1...30).map { ttl in
         let reached = ttl >= 3
         return HopResult(ttl: ttl, addr: reached ? "1.1.1.1" : "10.0.0.\(ttl)", rttMs: 1, reached: reached)

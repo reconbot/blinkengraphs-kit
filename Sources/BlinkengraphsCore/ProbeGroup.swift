@@ -181,7 +181,8 @@ public struct ScheduledProbe: Equatable, Sendable, Identifiable {
     public var meter: [String]
     public var id: Probe { probe }
 
-    /// The stats window: `max(recent_window_s, 3 × interval)` (spec rules/probe-stats.md).
+    /// The stats window: `max(recent_window_s, 3 × interval)`, or the latency window from
+    /// `latency_window_s` (spec rules/probe-stats.md).
     public func windowSeconds(recent: Double) -> Double { max(recent, 3 * Double(intervalMs) / 1000) }
     /// How long after its `at` a result can still arrive: `⌈timeout⌉ + 1` s (spec rules/history.md).
     public var graceSeconds: Int { (timeoutMs + 999) / 1000 + 1 }

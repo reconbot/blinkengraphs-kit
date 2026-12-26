@@ -11,23 +11,28 @@ public struct Defaults: Decodable, Sendable {
         }
         public var rawMinutes: Int
         public var recentWindowS: Int
+        /// The shorter window latency reads (rules/probe-stats.md, "Stats").
+        public var latencyWindowS: Int
         /// Desktops only (rules/history.md, "Wake delay").
         public var wakeDelayS: Int
         /// A1, A2 and A3, finest first (rules/history.md, "Archives").
         public var archives: [ArchiveDefaults]
         enum CodingKeys: String, CodingKey {
-            case rawMinutes = "raw_minutes", recentWindowS = "recent_window_s", wakeDelayS = "wake_delay_s", archives
+            case rawMinutes = "raw_minutes", recentWindowS = "recent_window_s"
+            case latencyWindowS = "latency_window_s", wakeDelayS = "wake_delay_s", archives
         }
     }
 
     public struct HopTraceDefaults: Decodable, Sendable {
         public var maxTtl: Int
         public var hopWindow: Int
+        /// How many of a Hop's newest results its p95 reads.
+        public var latencyWindow: Int
         public var fullSweepEveryS: Int
         /// Show Hop names from reverse DNS (rules/hop-trace.md, "Names").
         public var reverseDns: Bool
         enum CodingKeys: String, CodingKey {
-            case maxTtl = "max_ttl", hopWindow = "hop_window", fullSweepEveryS = "full_sweep_every_s"
+            case maxTtl = "max_ttl", hopWindow = "hop_window", latencyWindow = "latency_window", fullSweepEveryS = "full_sweep_every_s"
             case reverseDns = "reverse_dns"
         }
     }

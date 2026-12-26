@@ -46,22 +46,22 @@ public struct ProbeStats: Codable, Equatable, Sendable {
 }
 
 extension ProbeStats {
-    /// `max(recent_window_s, 3 × interval_s)`: a slow Probe's loss rests on more than one Round.
+    /// `max(recent_window_s, 3 × interval_s)`, or the same from `latency_window_s`: a slow Probe's loss rests on more than one Round.
     public static func windowSeconds(recent: Double, interval: Double) -> Double { max(recent, 3 * interval) }
 
     /// A Probe's stats at `now`: its window is the results with `at > now − window_s`, measured
     /// back from now so results from before a Pause age out. Nil when the window is empty.
-    /// `loss` is the share of the window's Rounds that failed. The baseline spans every RTT Raw
+    /// `loss` is the share of the window's Rounds that failed. `rttMs` reads the shorter latency
+    /// window, `at > now − latency_window_s`, and is nil when nothing replied in it. The baseline spans every RTT Raw
     /// keeps, `at > now − raw_s`.
-    public static func of(_ results: [ProbeResult], now: Double, windowSeconds: Double, rawSeconds: Double) -> ProbeStats? {
+    public static func of(_ results: [ProbeResult], now: Double, windowSeconds: Double, latencySeconds: Double,
+                          rawSeconds: Double) -> ProbeStats? {
         let window = results.filter { $0.at > now - windowSeconds && $0.at <= now }
         guard !window.isEmpty else { return nil }
         let replies = window.compactMap(\.rttMs)
         let loss = 1 - Double(replies.count) / Double(window.count)
 
-        let sorted = replies.sorted()
-        // One percentile rank everywhere: index ⌊(n − 1) × X / 100⌋, so the lower median.
-        let rtt = sorted.isEmpty ? nil : sorted[(sorted.count - 1) / 2]
+        let rtt = ShownLatency.value(results, aggregate: .p95, now: now, windowSeconds: latencySeconds)
 
         let all = results.filter { $0.at > now - rawSeconds && $0.at <= now }.compactMap(\.rttMs).sorted()
         let baseline = all.isEmpty ? nil : all[(all.count - 1) * 10 / 100]
