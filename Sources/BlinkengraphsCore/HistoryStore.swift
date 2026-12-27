@@ -31,14 +31,31 @@ public actor HistoryStore {
     private var episodeFile: URL { directory.appendingPathComponent("episodes.json") }
 
     /// Every record, Archives first, then Raw in the order it was written. Until `finishLoad()`,
-    /// the launch counts as one that crashed while loading (iOS ADR 0018).
-    public func load() -> [HistoryRecord] {
+    /// the launch counts as one that crashed while loading (iOS ADR 0018). Raw from after `now` is
+    /// left out: a clock that was wrong wrote it (ADR 0014).
+    public func load(now: Double = Date().timeIntervalSince1970) -> [HistoryRecord] {
         breaker.begin()
+        let latest = Self.latest(now)
         var out = (try? Data(contentsOf: archiveFile)).map(HistoryCodec.decode) ?? []
         for (_, url) in segments() {
             if let data = try? Data(contentsOf: url) { out += HistoryCodec.decode(data) }
         }
-        return out
+        return out.filter { record in
+            switch record {
+            case .result(_, let result): result.at <= latest
+            case .mark(let at), .route(let at, _): at <= latest
+            case .pause(let pause): pause.end <= Double(latest)
+            // An Archive said to be written up to next year would write nothing until then.
+            case .written(_, let next): next <= latest
+            case .row, .paused: true
+            }
+        }
+    }
+
+    /// The last second a record can be from. A clock from before November 2023 is itself the wrong one, and
+    /// says nothing about what is on disk.
+    private static func latest(_ now: Double) -> Int {
+        (1_700_000_000..<Double(UInt32.max)).contains(now) ? Int(now) + 3600 : Int(UInt32.max)
     }
 
     /// Loading, replay and the launch's rewrite all finished without crashing.
@@ -51,13 +68,15 @@ public actor HistoryStore {
         let archive = records.filter(\.isArchive), rawRecords = records.filter { !$0.isArchive }
         if !archive.isEmpty { write(archives.encode(archive), to: archiveFile) }
         if !rawRecords.isEmpty {
-            let start = now / Self.segment * Self.segment
+            let start = now / Self.segment * Self.segment, file = rawDirectory.appendingPathComponent("\(start).bin")
             if start != segment {
                 // A new file defines its keys again.
                 segment = start
                 raw = HistoryCodec.Writer()
+                // One from before this launch may end mid-record, and nothing after that would be read.
+                if let old = try? Data(contentsOf: file) { try? raw.encode(HistoryCodec.decode(old)).write(to: file, options: .atomic) }
             }
-            write(raw.encode(rawRecords), to: rawDirectory.appendingPathComponent("\(start).bin"))
+            write(raw.encode(rawRecords), to: file)
         }
     }
 
@@ -76,8 +95,9 @@ public actor HistoryStore {
     }
 
     /// The Episodes stored; none when the file is missing or damaged.
-    public func loadEpisodes() -> [Episode] {
-        (try? Data(contentsOf: episodeFile)).flatMap { try? JSONDecoder().decode([Episode].self, from: $0) } ?? []
+    public func loadEpisodes(now: Double = Date().timeIntervalSince1970) -> [Episode] {
+        let stored = (try? Data(contentsOf: episodeFile)).flatMap { try? JSONDecoder().decode([Episode].self, from: $0) } ?? []
+        return stored.filter { $0.start >= 0 && $0.start <= $0.end && $0.end <= Self.latest(now) }
     }
 
     /// Replaces the stored Episodes. They are few, so the whole list is rewritten.
@@ -88,7 +108,7 @@ public actor HistoryStore {
 
     private func segments() -> [(Int, URL)] {
         let files = (try? FileManager.default.contentsOfDirectory(at: rawDirectory, includingPropertiesForKeys: nil)) ?? []
-        return files.compactMap { url in Int(url.deletingPathExtension().lastPathComponent).map { ($0, url) } }
+        return files.compactMap { url in UInt32(url.deletingPathExtension().lastPathComponent).map { (Int($0), url) } }
             .sorted { $0.0 < $1.0 }
     }
 

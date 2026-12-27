@@ -79,10 +79,20 @@ public struct Theme: Sendable, Identifiable, Equatable {
                      style: Style(base), dark: base, light: try Tokens.decode(light).over(base))
     }
 
+    /// The largest file read; the shipped ones are a few KB.
+    static let maxBytes = 1 << 20
+
+    /// A name from someone else's file, as a menu can show it: one short line that nothing in it reorders.
+    private static func shown(_ text: String) -> String? {
+        let line = String(String.UnicodeScalarView(text.unicodeScalars.lazy.map { HopName.prints($0) ? $0 : " " }.prefix(200)))
+            .split(separator: " ").joined(separator: " ")
+        return line.isEmpty || line.pilesAccents ? nil : String(line.unicodeScalars.prefix(60).map(Character.init))
+    }
+
     /// A Theme file. A color or style path it lacks takes the blinkengraphs value; format 1 is
     /// format 2 without `style` and `surface.accent`, which do the same.
     public static func decode(_ data: Data, over base: Theme) throws -> Theme {
-        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard data.count <= maxBytes, let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let meta = (root["$extensions"] as? [String: Any])?["app.blinkengraphs.theme"] as? [String: Any],
               let format = meta["format"] as? Int, (1...Self.format).contains(format),
               let id = meta["id"] as? String, !id.isEmpty else { throw Refusal.format }
@@ -92,7 +102,7 @@ public struct Theme: Sendable, Identifiable, Equatable {
         let dark = colors("dark", .dark), light = colors("light", .light)
         guard dark != nil || light != nil else { throw Refusal.noColors }
         let style = Tokens(["style": root["style"] as? [String: Any] ?? [:]]).over(base.colors(.dark))
-        return Theme(id: id, name: meta["name"] as? String ?? id, author: meta["author"] as? String,
+        return Theme(id: id, name: (meta["name"] as? String).flatMap(shown) ?? shown(id) ?? "Unnamed", author: meta["author"] as? String,
                      source: meta["source"] as? String, license: meta["license"] as? String,
                      style: Style(style), dark: dark, light: light)
     }

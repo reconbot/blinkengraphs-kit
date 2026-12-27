@@ -154,6 +154,6 @@ private func history() -> History {
     await first.finishLoad()
 
     let next = HistoryStore(directory: dir)
-    #expect(await next.load() == records)
-    #expect(await next.loadEpisodes() == [episode])
+    #expect(await next.load(now: Double(t0)) == records)
+    #expect(await next.loadEpisodes(now: Double(t0)) == [episode])
 }
