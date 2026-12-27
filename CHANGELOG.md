@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.2.1](https://github.com/reconbot/blinkengraphs-kit/compare/v7.2.0...v7.2.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* handle malformed chunk sizes and unprintable hop names ([#55](https://github.com/reconbot/blinkengraphs-kit/issues/55)) ([0f83577](https://github.com/reconbot/blinkengraphs-kit/commit/0f83577218dcc4924bd8626a734f53ffe710d497))
+
 ## [7.2.0](https://github.com/reconbot/blinkengraphs-kit/compare/v7.1.0...v7.2.0) (2026-12-26)
 
 
