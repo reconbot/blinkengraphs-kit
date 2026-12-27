@@ -47,7 +47,11 @@ public struct Sketch: Equatable, Sendable {
                 let byte = bytes[i]
                 i += 1
                 x |= UInt64(byte & 0x7F) << shift
-                if byte & 0x80 == 0 { return Int(x) }
+                if byte & 0x80 == 0 {
+                    // More than a result a second for thirty thousand years is damage, and too big to add up.
+                    guard x <= 1 << 40 else { throw DecodingError() }
+                    return Int(x)
+                }
                 shift += 7
             }
         }
@@ -148,6 +152,13 @@ public struct Row: Equatable, Sendable, Codable {
     /// A Row of `values` in arrival order, which `sum` adds in; nil is a lost Probe.
     public init(values: [Double?]) {
         for v in values { record(v) }
+    }
+
+    /// Whether recording could have made it. One read from damaged storage may not be: its extremes the
+    /// wrong way round, or its histogram of some other number of values.
+    var isSound: Bool {
+        n >= 0 && lost >= 0 && sketch.counts.values.reduce(sketch.zero, +) == n
+            && (n == 0 || sum.isFinite && min.isFinite && max.isFinite && min <= max)
     }
 
     /// Records one value; nil is a lost Probe.

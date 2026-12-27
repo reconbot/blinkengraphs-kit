@@ -45,7 +45,8 @@ public struct ThemeLibrary: Sendable {
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
         catalog = shipped
         added = files.sorted { $0.lastPathComponent < $1.lastPathComponent }.compactMap { url in
-            (try? Data(contentsOf: url)).flatMap { try? catalog.add($0) }?.id
+            guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= Theme.maxBytes else { return nil }
+            return (try? Data(contentsOf: url)).flatMap { try? catalog.add($0) }?.id
         }
     }
 }

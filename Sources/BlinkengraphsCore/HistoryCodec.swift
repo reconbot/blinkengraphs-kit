@@ -116,8 +116,8 @@ public enum HistoryCodec {
                 guard let id = u16(), let at = u32(), let v = f64(), v.isFinite, let key = keys[id] else { return nil }
                 return .result(key, RawResult(at: at, rttMs: v))
             case .pause:
-                // Only damaged bytes hold a non-finite time, and History turns times into Ints.
-                guard let b = f64(), let e = f64(), b.isFinite, e.isFinite else { return nil }
+                // Only damaged bytes hold a time outside these, and History turns times into Ints.
+                guard let b = f64(), let e = f64(), b >= 0, b < e, e <= Double(UInt32.max) else { return nil }
                 return .pause(Pause(begin: b, end: e))
             case .mark:
                 guard let at = u32() else { return nil }
@@ -132,9 +132,10 @@ public enum HistoryCodec {
                 let sk = Array(bytes[i..<i + Int(len)])
                 i += Int(len)
                 guard let sketch = try? Sketch(encoded: sk) else { return nil }
-                return .row(level: Int(level), key: key, m: m, row: Row(n: n, lost: lost, sum: sum, min: mn, max: mx, sketch: sketch))
+                let row = Row(n: n, lost: lost, sum: sum, min: mn, max: mx, sketch: sketch)
+                return row.isSound ? .row(level: Int(level), key: key, m: m, row: row) : nil
             case .paused:
-                guard let level = u8(), let m = u32(), let s = f64(), s.isFinite else { return nil }
+                guard let level = u8(), let m = u32(), let s = f64(), (0...86_400).contains(s) else { return nil }
                 return .paused(level: Int(level), m: m, seconds: s)
             case .written:
                 guard let level = u8(), let n = u32() else { return nil }
