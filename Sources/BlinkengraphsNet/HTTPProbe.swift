@@ -36,12 +36,11 @@ private final class Exchange: @unchecked Sendable {
     private let request: Data
     private let get: Bool
     private var continuation: CheckedContinuation<ProbeOutcome, Never>?
-    private var received = Data()
+    private var reply = HTTPReply()
     private var start = ContinuousClock.now
-    /// When the response headers were complete, and where the body begins.
-    private var headers: (at: ContinuousClock.Instant, end: Int)?
+    /// When the response headers were complete.
+    private var headersAt: ContinuousClock.Instant?
 
-    private static let headerEnd = Data("\r\n\r\n".utf8)
     private static let noRoute: [POSIXErrorCode] = [.ENETUNREACH, .ENETDOWN, .EADDRNOTAVAIL, .EAFNOSUPPORT]
 
     init(probe: Probe, address: String, kind: LinkKind?, get: Bool) {
@@ -99,7 +98,7 @@ private final class Exchange: @unchecked Sendable {
                 connection.start(queue: queue)
                 queue.asyncAfter(deadline: .now() + .milliseconds(Int(timeout.milliseconds))) { [self] in
                     // A GET whose headers came in time is a success, with the body read so far.
-                    if headers != nil { answered() } else { finish(.failure) }
+                    if headersAt != nil { answered() } else { finish(.failure) }
                 }
             }
         }
@@ -108,64 +107,23 @@ private final class Exchange: @unchecked Sendable {
     private func receive() {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [self] chunk, _, complete, error in
             guard continuation != nil else { return }
-            if let chunk { received.append(chunk) }
-            if headers == nil, let end = received.range(of: Self.headerEnd)?.upperBound {
-                headers = (ContinuousClock.now, end)
+            if let chunk { reply.append(chunk) }
+            if headersAt == nil, reply.hasHeaders {
+                headersAt = .now
                 if !get { return answered() }
             }
-            if headers != nil, bodyComplete { return answered() }
-            if complete || error != nil || received.count > 65_536 {
-                return headers == nil ? finish(.failure) : answered()
+            if reply.isComplete { return answered() }
+            if complete || error != nil || reply.isFull {
+                return headersAt == nil ? finish(.failure) : answered()
             }
             receive()
         }
     }
 
-    private var head: String {
-        String(decoding: received.prefix(headers?.end ?? 0), as: UTF8.self).lowercased()
-    }
-
-    private var status: Int? {
-        let parts = head.split(separator: "\r\n").first?.split(separator: " ") ?? []
-        return parts.count > 1 && parts[0].hasPrefix("http/") ? Int(parts[1]) : nil
-    }
-
-    private var body: Data { received.suffix(from: min(headers?.end ?? received.count, received.count)) }
-
-    private func header(_ name: String) -> String? {
-        head.split(separator: "\r\n").dropFirst().first { $0.hasPrefix(name + ":") }
-            .map { $0.dropFirst(name.count + 1).trimmingCharacters(in: .whitespaces) }
-    }
-
-    /// Whether the whole body has arrived; without a length, the server closing says so.
-    private var bodyComplete: Bool {
-        guard let status = status else { return true }
-        if status == 204 || status == 304 || status < 200 { return true }
-        if header("transfer-encoding")?.contains("chunked") == true {
-            return body.suffix(5) == Data("0\r\n\r\n".utf8)
-        }
-        if let length = header("content-length").flatMap({ Int($0) }) { return body.count >= length }
-        return false
-    }
-
-    /// The body's length, without chunk framing.
-    private var bodyBytes: Int {
-        guard header("transfer-encoding")?.contains("chunked") == true else { return body.count }
-        var total = 0, rest = body[...]
-        while let lineEnd = rest.range(of: Data("\r\n".utf8)) {
-            let sizeText = String(decoding: rest[..<lineEnd.lowerBound], as: UTF8.self).split(separator: ";").first ?? ""
-            guard let size = Int(sizeText.trimmingCharacters(in: .whitespaces), radix: 16), size > 0 else { break }
-            total += min(size, rest.distance(from: lineEnd.upperBound, to: rest.endIndex))
-            guard rest.distance(from: lineEnd.upperBound, to: rest.endIndex) >= size + 2 else { break }
-            rest = rest[rest.index(lineEnd.upperBound, offsetBy: size + 2)...]
-        }
-        return total
-    }
-
     private func answered() {
-        guard let headers, let status = status else { return finish(.failure) }
-        finish(.success(ms: (headers.at - start).milliseconds,
-                        details: ProbeDetails(httpStatus: status, bodyBytes: get ? bodyBytes : nil)))
+        guard let headersAt, let status = reply.status else { return finish(.failure) }
+        finish(.success(ms: (headersAt - start).milliseconds,
+                        details: ProbeDetails(httpStatus: status, bodyBytes: get ? reply.bodyBytes : nil)))
     }
 
     private func finish(_ outcome: ProbeOutcome) {

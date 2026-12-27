@@ -1,0 +1,21 @@
+/// A Hop's reverse-DNS name (spec rules/hop-trace.md, "Hop names"). Whoever owns the address writes it, and apps
+/// print it in tables and terminals, so a name that could rearrange either counts as no name.
+public enum HopName {
+    /// The most addresses looked up in one session. A path has tens; replies can come from as many addresses as
+    /// someone cares to forge.
+    public static let maxLookups = 1024
+
+    /// Nil for a name longer than DNS allows (RFC 1035 section 2.3.4) or with characters that don't print.
+    public static func shown(_ name: String) -> String? {
+        guard !name.isEmpty, name.utf8.count <= 255 else { return nil }
+        return name.unicodeScalars.allSatisfy(prints) ? name : nil
+    }
+
+    private static func prints(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.properties.generalCategory {
+        // Format covers the bidirectional overrides and zero-width characters.
+        case .control, .format, .lineSeparator, .paragraphSeparator, .surrogate, .privateUse, .unassigned: false
+        default: true
+        }
+    }
+}

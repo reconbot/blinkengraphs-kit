@@ -406,7 +406,7 @@ public final class ProbeEngine {
     /// Once per address, off the main actor; a sweep never waits for it.
     private func lookUpNames(_ addrs: [String]) {
         guard defaults.hopTrace.reverseDns else { return }
-        for addr in addrs where namesRequested.insert(addr).inserted {
+        for addr in addrs where namesRequested.count < HopName.maxLookups && namesRequested.insert(addr).inserted {
             Task { [weak self] in
                 guard let name = await offPool({ Sockets.reverseDNS(addr) }) else { return }
                 self?.hopNames[addr] = name
