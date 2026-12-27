@@ -37,7 +37,8 @@ public enum PublicAddress {
                     line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces))
         }
         let dns = fields.first { $0.0 == "remote_ip" }.flatMap { canonical($0.1) }
-        let asn = fields.first { $0.0 == "asn" }?.1
+        // The answer is a plain UDP packet, so anyone on the way can write it.
+        let asn = fields.first { $0.0 == "asn" }.flatMap { UInt32($0.1).map(String.init) }
         let https = httpsBody.flatMap { canonical($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
 
         switch (dns, https) {

@@ -17,3 +17,9 @@ private struct PublicAddressVector: Decodable {
         #expect(got == v.expected, "\(name)")
     }
 }
+
+@Test(arguments: ["\u{1b}[31m1", "13335 (example)", "", "-1", "99999999999"])
+func anASNThatIsNotANumberCountsAsNone(_ asn: String) {
+    let reading = PublicAddress.read(family: .ipv4, dnsTXT: ["remote_ip: 192.0.2.1", "asn: \(asn)"], httpsBody: nil)
+    #expect(reading == PublicAddressReading(state: .single, address: "192.0.2.1", source: .dns))
+}
