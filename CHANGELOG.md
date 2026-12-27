@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.2.2](https://github.com/reconbot/blinkengraphs-kit/compare/v7.2.1...v7.2.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* damaged history files and Themes from strangers are read safely ([#57](https://github.com/reconbot/blinkengraphs-kit/issues/57)) ([4159e8d](https://github.com/reconbot/blinkengraphs-kit/commit/4159e8d9169b7c8e36b54401a777964fe8d69747))
+
 ## [7.2.1](https://github.com/reconbot/blinkengraphs-kit/compare/v7.2.0...v7.2.1) (2026-12-27)
 
 
