@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.4.0](https://github.com/reconbot/blinkengraphs-kit/compare/v7.3.0...v7.4.0) (2026-12-28)
+
+
+### Features
+
+* the Style carries how strongly a Theme draws as a CRT ([#61](https://github.com/reconbot/blinkengraphs-kit/issues/61)) ([a9d4b73](https://github.com/reconbot/blinkengraphs-kit/commit/a9d4b7304f0b7d6da01b512b325602c32e00c00a))
+
 ## [7.3.0](https://github.com/reconbot/blinkengraphs-kit/compare/v7.2.2...v7.3.0) (2026-12-28)
 
 
