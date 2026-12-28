@@ -12,6 +12,9 @@ public struct CertificateNames: Equatable, Sendable {
         public var created: Int
         public var expires: Int
 
+        /// The day it was seen, where nothing else is known of its certificate. It hasn't expired.
+        public var seen: Int? { created == 0 ? expires : nil }
+
         public init(name: String, organization: String, issuer: String, created: Int, expires: Int) {
             (self.name, self.organization, self.issuer, self.created, self.expires) = (name, organization, issuer, created, expires)
         }
