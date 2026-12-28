@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.1.0](https://github.com/reconbot/blinkengraphs-kit/compare/v8.0.0...v8.1.0) (2026-12-28)
+
+
+### Features
+
+* find a domain's hostnames in the certificate index ([#71](https://github.com/reconbot/blinkengraphs-kit/issues/71)) ([a0f7616](https://github.com/reconbot/blinkengraphs-kit/commit/a0f7616dc608becd039a8ff343c18e1f6d08462e))
+
 ## [8.0.0](https://github.com/reconbot/blinkengraphs-kit/compare/v7.5.0...v8.0.0) (2026-12-28)
 
 
