@@ -70,6 +70,6 @@ private func judged(_ lost: [Probe: Bool]) throws -> Measurements.Snapshot {
         #expect(Set(keys) == ["diagnostics", "groups"], "what earlier versions saved still loads")
         let back = try JSONDecoder().decode(ProbeConfig.self, from: saved)
         #expect(back.references.isEmpty)
-        #expect(back.diagnostics == c.diagnostics && back.groups == c.groups)
+        #expect(back.diagnostics.members == c.diagnostics.members && back.diagnostics.referenceHosts.isEmpty && back.groups == c.groups)
     }
 }

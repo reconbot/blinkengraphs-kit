@@ -82,7 +82,7 @@ extension Measurements {
     var m = try measurements()
     m.commit(at: t0 + 3, [(gateway, .success(ms: 3)), (cloudflare, .success(ms: 12))])
     m.pause(at: t0 + 10)
-    #expect(m.snapshot(now: t0 + 11).findings.map(\.headline) == ["Resuming measurements"])
+    #expect(m.snapshot(now: t0 + 11).findings.map(\.headline) == ["Taking measurements"])
     m.resume(at: t0 + 600)
     #expect(m.snapshot(now: t0 + 601).state == .paused)
     m.judge(now: t0 + 601, clock: 601)
@@ -103,7 +103,7 @@ extension Measurements {
     for s in 2...120 {
         m.commit(at: t0 + Double(s), [(cloudflare, .notSent(.unreachable))])
         m.judge(now: t0 + Double(s) + 0.9, clock: Double(s))
-        #expect(m.snapshot(now: t0 + Double(s) + 0.9).findings.map(\.headline) == ["Checking the network"])
+        #expect(m.snapshot(now: t0 + Double(s) + 0.9).findings.map(\.headline) == ["Taking measurements"])
     }
 }
 
@@ -143,8 +143,8 @@ extension Measurements {
         m.judge(now: t0 + Double(s) + 0.9, clock: Double(s))
         headlines.append(m.snapshot(now: t0 + Double(s) + 0.9).findings[0].headline)
     }
-    #expect(Set(headlines.prefix(5)) == ["Checking the network"])
-    #expect(headlines.last == "Gateway OK, internet unreachable: ISP or WAN problem")
+    #expect(Set(headlines.prefix(5)) == ["Taking measurements"])
+    #expect(headlines.last == "No internet from your provider")
 }
 
 @Test func withNoGatewayOrInternetMemberOnThereIsNothingToWaitFor() throws {
@@ -293,7 +293,7 @@ private let vpn = Link(interface: "utun4", gateway: nil)
     m.commit(at: t0 + 3, on: wifi, [(gateway, .failure)])
     m.commit(at: t0 + 3, on: vpn, [(cloudflare, .failure)])
     // Gateway and Internet both down: the LAN, not the tunnel.
-    #expect(m.settled(now: t0 + 4).findings.first?.headline == "Gateway unreachable: Wi-Fi or LAN problem")
+    #expect(m.settled(now: t0 + 4).findings.first?.headline == "Your router isn't answering")
 }
 
 @Test func theVerdictShowsAFaultOnlyOnceItSustainsAndKeepsItAsAnEpisode() throws {

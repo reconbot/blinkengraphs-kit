@@ -72,6 +72,8 @@ import BlinkengraphsCore
     let isp = walk(gateway: 0, internet: 0.2)
     #expect(isp[.isp] == .fired && isp[.hosts] == .skipped && isp[.dns] == .passed)
     // Carries on.
-    let unstable = walk(gateway: 0.1, internet: 0)
+    let unstable = walk(gateway: 0.1, internet: 0.06)
     #expect(unstable[.lan] == .fired && unstable[.internet] == .passed && unstable[.dns] == .passed)
+    // Pings through the Gateway arrive.
+    #expect(walk(gateway: 1, internet: 0)[.lan] == .passed)
 }

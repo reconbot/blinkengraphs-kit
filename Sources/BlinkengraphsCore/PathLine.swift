@@ -32,11 +32,14 @@ public struct PathLine: Equatable, Sendable {
     }
 
     /// The vectors' inputs: `vectors/path`.
-    public init(gateway: ProbeStats?, target: ProbeStats, label: String? = nil, hops: [HopRow]?) {
+    public init(gateway: ProbeStats?, target: ProbeStats, label: String? = nil, hops: [HopRow]?, local: Bool = false) {
         var stops = [Stop(kind: .device, rttMs: nil, loss: nil, severity: .ok)]
         if let gateway {
-            stops.append(Stop(kind: .gateway, rttMs: gateway.rttMs, loss: gateway.loss,
-                              severity: Self.severity(gateway.loss)))
+            // What reaches the target has passed the Gateway, so it only ignores its own pings. The
+            // way to a target on the same network needn't pass it.
+            let ignoresPing = !local && (gateway.loss >= 1 ? target.loss < 0.5 : target.loss < min(0.05, gateway.loss / 2))
+            stops.append(Stop(kind: .gateway, rttMs: gateway.rttMs, loss: ignoresPing ? nil : gateway.loss,
+                              severity: ignoresPing ? .ok : Self.severity(gateway.loss)))
         }
         let losing = target.loss > 0
         if let hop = hops.flatMap({ Self.ispHop($0, targetLosing: losing) }) {
@@ -60,7 +63,7 @@ public struct PathLine: Equatable, Sendable {
     public static func ispHop(_ hops: [HopRow], targetLosing: Bool) -> HopRow? {
         let candidates = hops.dropLast()
         guard let first = candidates.firstIndex(where: { $0.addr.map { !isHome($0) } ?? false }) else { return nil }
-        if targetLosing, let lossy = candidates[first...].first(where: { $0.loss > 0 }) { return lossy }
+        if targetLosing, let lossy = candidates[first...].first(where: { $0.addr != nil && $0.loss > 0 }) { return lossy }
         return candidates[first]
     }
 
