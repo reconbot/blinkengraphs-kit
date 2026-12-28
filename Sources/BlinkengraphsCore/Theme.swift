@@ -12,6 +12,7 @@ public struct Theme: Sendable, Identifiable, Equatable {
         public var lineWidth: Double
         public var fillOpacity: Double
         public var glow: Double
+        public var textGlow: Double
         public var cornerRadius: Double
         public var borderWidth: Double
         public var monospace: Bool
@@ -28,6 +29,7 @@ public struct Theme: Sendable, Identifiable, Equatable {
             lineWidth = n("line-width", 0.5...4, 1.5)
             fillOpacity = n("fill-opacity", 0...1, 0.18)
             glow = n("glow", 0...12, 0)
+            textGlow = n("text-glow", 0...12, 0)
             cornerRadius = n("corner-radius", 0...16, 6)
             borderWidth = n("border-width", 0...3, 1)
             monospace = t.string("style.font") == "monospace"
