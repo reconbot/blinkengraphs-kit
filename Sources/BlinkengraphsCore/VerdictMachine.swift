@@ -26,9 +26,9 @@ public enum VerdictState: Equatable, Sendable {
     var finding: Finding? {
         switch self {
         case .off, .judged: nil
-        case .paused: Finding(rule: .resuming, domain: .paused, severity: .ok, headline: "Resuming measurements")
+        case .paused: Finding(rule: .resuming, domain: .paused, severity: .ok, headline: "Taking measurements")
         case .offline(let headline): Finding(rule: .offline, domain: .offline, severity: .crit, headline: headline)
-        case .checking: Finding(rule: .checking, domain: .checking, severity: .ok, headline: "Checking the network")
+        case .checking: Finding(rule: .checking, domain: .checking, severity: .ok, headline: "Taking measurements")
         }
     }
 }

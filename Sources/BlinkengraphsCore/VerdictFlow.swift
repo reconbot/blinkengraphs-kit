@@ -62,7 +62,7 @@ public struct RuleStep: Equatable, Identifiable, Sendable {
 private struct Measured {
     var role: Role
     var host: String
-    /// The member's URL as written, which headlines name (spec ADR 0006).
+    /// The member's URL as written, which a step's detail names.
     var url: String
     var stat: ProbeStats
     /// A Gateway or Internet member only counts once it has a baseline or has recorded loss.
@@ -97,7 +97,17 @@ private struct Facts {
     var blame: FaultDomain { vpn ? .vpn : .isp }
     var gatewayLoss: Double { gateway.map(\.stat.loss).max() ?? 0 }
     /// Rule 2 fires.
-    var lanUnstable: Bool { gatewayLoss >= 0.05 }
+    var lanUnstable: Bool { gatewayLoss >= 0.05 && !gatewayIgnoresPing }
+    /// Pings through the Gateway arrive, so it only ignores its own (spec rules/verdict.md, "A Gateway that ignores ping").
+    var gatewayIgnoresPing: Bool {
+        if gatewayLoss >= 1, internet.contains(where: { $0.stat.loss < 0.5 }) { return true }
+        let icmp = internet.filter { $0.role == .icmpIP4 || $0.role == .icmpIP6 }
+        let https = internet.filter { $0.role == .httpsIP4 || $0.role == .httpsIP6 }
+        // HTTPS resends what is lost, so it speaks only where ping can't.
+        let filtered = icmp.allSatisfy { $0.stat.loss >= 0.5 } && https.contains { $0.stat.loss < 0.05 }
+        guard let far = (icmp.isEmpty || filtered ? https : icmp).map(\.stat.loss).min() else { return false }
+        return far < min(0.05, gatewayLoss / 2)
+    }
     /// spec rules/verdict.md, "Loss past the Gateway".
     func past(_ m: Measured) -> Double {
         guard lanUnstable, gatewayLoss < 1 else { return m.stat.loss }
@@ -225,14 +235,15 @@ extension Verdict {
             let best = f.bestLoss(f.internet)
             let detail = "\(f.gatewayName) \(pct(f.gatewayLoss)) lost, best Internet \(pct(best)); both at 50% or more is a LAN fault"
             guard f.gatewayLoss >= 0.5, best >= 0.5 else { return .passed(detail) }
-            return .fired(detail, .gatewayUnreachable, .lan, .crit, "Gateway unreachable: Wi-Fi or LAN problem")
+            return .fired(detail, .gatewayUnreachable, .lan, .crit, "Your router isn't answering")
         },
         // 2
         FlowRule(.lan, .lan, "Local network steady", reads: { $0 == .gateway }) { f in
             guard !f.gateway.isEmpty else { return .skipped("no Gateway measured") }
             let detail = "\(f.gatewayName) \(pct(f.gatewayLoss)) lost; 5% or more is unstable"
             guard f.gatewayLoss >= 0.05 else { return .passed(detail) }
-            return .fired(detail, .lanUnstable, .lan, f.lanExplainsCrit ? .crit : .warn, "Local network unstable: gateway losing \(pct(f.gatewayLoss))")
+            guard f.lanUnstable else { return .passed("\(f.gatewayName) \(pct(f.gatewayLoss)) lost, but pings through it arrive: it ignores its own") }
+            return .fired(detail, .lanUnstable, .lan, f.lanExplainsCrit ? .crit : .warn, "Losing \(pct(f.gatewayLoss)) of packets on the way to your router")
         },
         // A sign-in page explains Internet loss and hijacks DNS.
         FlowRule(.lan, .signIn, "No sign-in page", exit: .verdict, reads: { $0 == .captivePortal }) { f in
@@ -242,7 +253,7 @@ extension Verdict {
                 ? "the OS reports a captive network"
                 : "plain HTTP answered \(answer?.httpStatus ?? 204) with \(answer?.bodyBytes ?? 0) bytes; 204 and 0 means none"
             guard f.input.portalSignal else { return .passed(detail) }
-            return .fired(detail, .captivePortal, .captivePortal, .warn, "Sign-in page is blocking the internet")
+            return .fired(detail, .captivePortal, .captivePortal, .warn, "This network wants you to sign in")
         },
         // One address family down while the other works: say so, then judge only the working one,
         // so a broken IPv6 path never reads as a remote host's problem.
@@ -256,14 +267,14 @@ extension Verdict {
             if f.bestLoss(v6) >= 0.5, works(v4) {
                 f.internet = v4
                 return .fired(detail, .ipv6Broken, f.blame, .warn, f.vpn
-                    ? "IPv6 broken; IPv4 works: VPN has no IPv6 route"
-                    : "IPv6 broken; IPv4 works: ISP or router IPv6 problem")
+                    ? "Your VPN doesn't carry IPv6; IPv4 works"
+                    : "IPv6 is broken here; IPv4 works")
             }
             if f.bestLoss(v4) >= 0.5, works(v6) {
                 f.internet = v6
                 return .fired(detail, .ipv4Broken, f.blame, .crit, f.vpn
-                    ? "IPv4 broken; IPv6 works: VPN has no IPv4 route"
-                    : "IPv4 broken; IPv6 works: ISP or router IPv4 problem")
+                    ? "Your VPN doesn't carry IPv4; IPv6 works"
+                    : "IPv4 is broken here; IPv6 works")
             }
             return .passed(detail)
         },
@@ -272,12 +283,8 @@ extension Verdict {
             let detail = "best Internet \(f.pastText(f.best)); 50% or more is unreachable"
             guard f.past(f.best) >= 0.5 else { return .passed(detail) }
             return .fired(detail, .internetUnreachable, f.blame, .crit, f.vpn
-                ? "Internet unreachable through VPN: VPN or its exit problem"
-                : f.gateway.isEmpty
-                    ? "Internet unreachable, gateway not measured: ISP or WAN problem"
-                    : f.lanUnstable
-                        ? "Internet unreachable past the gateway: ISP or WAN problem"
-                        : "Gateway OK, internet unreachable: ISP or WAN problem")
+                ? "No internet through your VPN"
+                : "No internet from your provider")
         },
         // 4
         FlowRule(.internet, .ping, "Ping not filtered", exit: .dns, reads: \.isInternet) { f in
@@ -288,8 +295,8 @@ extension Verdict {
             guard icmp.allSatisfy({ $0.stat.loss >= 0.5 }), https.contains(where: { $0.stat.loss < 0.05 })
             else { return .passed(detail) }
             return .fired(detail, .icmpFiltered, f.vpn ? .vpn : .icmpFiltering, .warn, f.vpn
-                ? "ICMP blocked; TCP gets through: VPN filters ping"
-                : "ICMP blocked; TCP gets through: something filters ping")
+                ? "Your VPN blocks ping; the web works"
+                : "This network blocks ping; the web works")
         },
         // 5
         FlowRule(.internet, .isp, "ISP not losing packets", exit: .dns, reads: \.isInternet) { f in
@@ -297,9 +304,7 @@ extension Verdict {
             guard worst.stat.loss >= 0.05 else { return .passed("every Internet member under 5% lost") }
             let detail = "worst \(f.pastText(worst)); every Internet member at 5% or more blames the ISP"
             guard f.internet.allSatisfy({ f.past($0) >= 0.05 }) else { return .passed(detail) }
-            return .fired(detail, .ispLoss, f.blame, f.past(worst) >= 0.2 ? .crit : .warn, f.vpn
-                ? "\(worst.url) losing \(loss) through VPN: VPN or its exit problem"
-                : "\(f.gateway.isEmpty || f.lanUnstable ? "" : "Gateway OK, ")\(worst.url) losing \(loss): ISP problem")
+            return .fired(detail, .ispLoss, f.blame, f.past(worst) >= 0.2 ? .crit : .warn, "Your \(f.vpn ? "VPN" : "provider") is losing \(loss) of packets")
         },
         // 6: compares hosts, not members. ICMP lost to a host whose HTTPS is fine is not that
         // host's problem.
@@ -310,7 +315,7 @@ extension Verdict {
             guard let good = f.internet.first(where: { $0.stat.loss < 0.05 && $0.host != worst.host })
             else { return .passed("worst \(worst.lost), but no member on another host is fine") }
             return .fired("worst \(worst.lost); \(good.lost) on another host is fine", .remoteLoss, .remote, .warn,
-                          "\(worst.url) losing \(pct(worst.stat.loss)), \(good.url) fine: problem is on their side")
+                          "\(worst.host) is losing \(pct(worst.stat.loss)); \(good.host) is fine")
         },
         // 7
         FlowRule(.internet, .upload, "Upload not saturated", reads: { $0 == .net }) { f in
@@ -328,12 +333,12 @@ extension Verdict {
             func bad(_ m: Measured) -> Bool { m.stat.loss >= 0.3 || (m.stat.rttMs ?? 0) > 250 }
             guard let system = f.member(.systemDNS) else { return .skipped("system DNS not measured") }
             let rtt = system.stat.rttMs.map { "\(ms($0)) ms" } ?? "no reply"
-            let detail = "\(system.url) \(pct(system.stat.loss)) lost, \(rtt); bad at 30% lost or over 250 ms"
+            var detail = "\(system.url) \(pct(system.stat.loss)) lost, \(rtt); bad at 30% lost or over 250 ms"
             guard bad(system) else { return .passed(detail) }
-            var headline = system.stat.loss >= 0.3
+            let headline = system.stat.loss >= 0.3
                 ? "Your DNS server is losing \(pct(system.stat.loss))"
                 : "Your DNS server is slow (\(ms(system.stat.rttMs!)) ms)"
-            if let direct = f.member(.directDNS), !bad(direct) { headline += "; \(direct.url) answers fine" }
+            if let direct = f.member(.directDNS), !bad(direct) { detail += "; \(direct.url) answers fine" }
             return .fired(detail, .dns, .dns, .warn, headline)
         },
         // spec rules/verdict.md, "Local rules": each reads its member's last successful result.

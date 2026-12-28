@@ -8,6 +8,7 @@ private struct PathVector: Decodable {
     let gateway: Stat?
     let target: Stat
     let hops: [Hop]?
+    let local: Bool?
     let expected: [Stop]
 }
 
@@ -43,7 +44,7 @@ private func expect(_ line: PathLine, _ expected: [PathVector.Stop], _ name: Str
 /// spec rules/path.md
 @Test func pathVectors() throws {
     for (name, v) in try Spec.vectors("path", as: PathVector.self) {
-        expect(PathLine(gateway: v.gateway.map(stats), target: stats(v.target), hops: v.hops.map(rows)), v.expected, name)
+        expect(PathLine(gateway: v.gateway.map(stats), target: stats(v.target), hops: v.hops.map(rows), local: v.local ?? false), v.expected, name)
     }
 }
 

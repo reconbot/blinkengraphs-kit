@@ -118,12 +118,31 @@ public struct Diagnostics: Codable, Equatable, Sendable {
     /// The Followed Adapter: `auto` follows the default route, an adapter name pins it.
     public var via: String
     public var members: [Member]
+    /// Who may stand beside an Internet member (ADR 0013). From the spec's defaults, so `encode`
+    /// leaves it out and a saved Diagnostics takes the current ones in `normalized`.
+    public var referenceHosts: [ReferenceHost]
 
-    public init(enabled: Bool, intervalMs: Int, via: String, members: [Member]) {
+    public init(enabled: Bool, intervalMs: Int, via: String, members: [Member], referenceHosts: [ReferenceHost] = []) {
         self.enabled = enabled; self.intervalMs = intervalMs; self.via = via; self.members = members
+        self.referenceHosts = referenceHosts
     }
 
-    enum CodingKeys: String, CodingKey { case enabled, intervalMs = "interval_ms", via, members }
+    enum CodingKeys: String, CodingKey { case enabled, intervalMs = "interval_ms", via, members, referenceHosts = "reference_hosts" }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(enabled: try c.decode(Bool.self, forKey: .enabled), intervalMs: try c.decode(Int.self, forKey: .intervalMs),
+                  via: try c.decode(String.self, forKey: .via), members: try c.decode([Member].self, forKey: .members),
+                  referenceHosts: try c.decodeIfPresent([ReferenceHost].self, forKey: .referenceHosts) ?? [])
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(enabled, forKey: .enabled)
+        try c.encode(intervalMs, forKey: .intervalMs)
+        try c.encode(via, forKey: .via)
+        try c.encode(members, forKey: .members)
+    }
 
     public func member(_ role: Role) -> Member? { members.first { $0.role == role } }
 
@@ -139,6 +158,7 @@ public struct Diagnostics: Codable, Equatable, Sendable {
     /// the saved one where its role accepts its URL, else the default.
     public func normalized(defaults: Diagnostics) -> Diagnostics {
         var out = self
+        out.referenceHosts = defaults.referenceHosts
         out.members = Role.allCases.compactMap { role in
             if var saved = member(role), let url = role.accepting(saved.entry.url) {
                 saved.entry.url = url
@@ -200,10 +220,8 @@ public struct ScheduledProbe: Equatable, Sendable, Identifiable {
 public struct ProbeConfig: Codable, Equatable, Sendable {
     public var diagnostics: Diagnostics
     public var groups: [ProbeGroup]
-    /// Probes that take an Internet member's role in place of its own URL, for an app that judges
-    /// the internet by more than one host (ADR 0013). They run while the member is on, on its Link
-    /// and at its interval unless they set one; the Verdict reads the one losing least. The app sets
-    /// this each launch, so it is not saved.
+    /// Probes that take an Internet member's role in place of the spec's Reference Hosts, for an app
+    /// whose target must not be one (ADR 0013). The app sets this each launch, so it is not saved.
     public var references: [Role: [ProbeEntry]] = [:]
 
     public init(diagnostics: Diagnostics, groups: [ProbeGroup], references: [Role: [ProbeEntry]] = [:]) {
@@ -230,7 +248,8 @@ public struct ProbeConfig: Codable, Equatable, Sendable {
         }
         if diagnostics.enabled {
             for m in diagnostics.members {
-                if m.role.isInternet, m.entry.isOn, let hosts = references[m.role], !hosts.isEmpty {
+                if m.role.isInternet, m.entry.isOn {
+                    let hosts = references[m.role] ?? ReferenceHost.standing(for: m.entry, role: m.role, hosts: diagnostics.referenceHosts)
                     for var host in hosts {
                         host.intervalMs = host.intervalMs ?? m.entry.intervalMs
                         host.timeoutMs = host.timeoutMs ?? m.entry.timeoutMs
