@@ -28,12 +28,13 @@ private let unpack: CertificateNames.Unpack = { packed, most in
 /// Reads the vectors' index as a server would, and counts what was asked for.
 private actor Files {
     private(set) var ranges: [String: [Range<Int>]] = [:]
-    private var changed: [String: Data] = [:]
+    private let changed: [String: Data]
+    private let folder: URL
 
-    init(_ changed: [String: Data] = [:]) { self.changed = changed }
+    init(_ changed: [String: Data] = [:], in folder: URL = vectors) { (self.changed, self.folder) = (changed, folder) }
 
     func read(_ path: String, _ range: Range<Int>?) throws -> Data {
-        let data = try changed[path] ?? Data(contentsOf: vectors.appendingPathComponent(path))
+        let data = try changed[path] ?? Data(contentsOf: folder.appendingPathComponent(path))
         guard let range else { return data }
         ranges[path, default: []].append(range)
         return data.subdata(in: min(range.lowerBound, data.count)..<min(range.upperBound, data.count))
@@ -51,11 +52,12 @@ private func found(_ n: Cases.Name) -> CertificateNames.Name {
     .init(name: n.name, organization: n.organization, issuer: n.issuer, created: n.created, expires: n.expires)
 }
 
-@Test func searchesFindWhatTheSpecExpects() async throws {
-    let cases = try JSONDecoder().decode(Cases.self, from: Data(contentsOf: vectors.appendingPathComponent("search.json"))).cases
+@Test(arguments: ["certificate-names", "certificate-names-seen"]) func searchesFindWhatTheSpecExpects(_ name: String) async throws {
+    let folder = vectors.deletingLastPathComponent().appendingPathComponent(name)
+    let cases = try JSONDecoder().decode(Cases.self, from: Data(contentsOf: folder.appendingPathComponent("search.json"))).cases
     #expect(!cases.isEmpty)
     for c in cases {
-        let files = Files()
+        let files = Files(in: folder)
         let answer = try await CertificateNames.search(c.domain, blocks: c.blocks, unpack: unpack) { try await files.read($0, $1) }
         #expect(answer.more == c.expected.more, "\(c.name)")
         if let names = c.expected.names { #expect(answer.names == names.map(found), "\(c.name)") }
@@ -130,4 +132,10 @@ private func found(_ n: Cases.Name) -> CertificateNames.Name {
     #expect(try unpack(part, whole.count) == whole)
     #expect(throws: CertificateNames.Fault.damaged) { try unpack(part, whole.count - 1) }
     #expect(throws: CertificateNames.Fault.damaged) { try unpack(part.dropLast(3), 10_000) }
+}
+
+@Test func aNameWithoutItsCertificateHasOnlyTheDayItWasSeen() {
+    let seen = CertificateNames.Name(name: "a.example", organization: "", issuer: "", created: 0, expires: 20_560)
+    #expect(seen.seen == 20_560)
+    #expect(CertificateNames.Name(name: "a.example", organization: "", issuer: "", created: 20_500, expires: 20_560).seen == nil)
 }
