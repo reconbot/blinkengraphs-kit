@@ -57,7 +57,7 @@ private struct NormalizeFile: Decodable {
         #expect(m.role.accepting(m.entry.url) == m.entry.url, "\(m.role)")
     }
     let back = try JSONDecoder().decode(Diagnostics.self, from: JSONEncoder().encode(d.diagnostics))
-    #expect(back == d.diagnostics)
+    #expect(back.normalized(defaults: d.diagnostics) == d.diagnostics)
 }
 
 @Test func aRoleFixesItsFamilyNotItsHost() {
@@ -91,11 +91,14 @@ private struct NormalizeFile: Decodable {
     #expect(g.row(of: probe("tcp://9.9.9.9:443")) == 1)
 }
 
+/// The roles that run with the defaults: each Internet role twice, by its two Reference Hosts.
+private let running = Role.allCases.flatMap { $0.isInternet ? [$0, $0] : [$0] }
+
 @Test func theScheduleSharesProbesAndFollowsSwitches() throws {
     let d = try Defaults.decode(Spec.file("defaults.json"))
     var config = d.probeConfig
     let all = config.schedule(maxTimeoutMs: d.maxTimeoutMs)
-    #expect(all.map(\.role) == Role.allCases)
+    #expect(all.map(\.role) == running)
     #expect(all.first { $0.role == .captivePortal }?.intervalMs == 60_000)
     #expect(all.first { $0.role == .captivePortal }?.timeoutMs == 1000)
     #expect(all.first { $0.role == .publicIP4 }?.windowSeconds(recent: 30) == 900)
@@ -109,7 +112,7 @@ private struct NormalizeFile: Decodable {
         ProbeEntry(url: probe("tcp://example.com:443")), ProbeEntry(url: probe("icmp://8.8.8.8"), enabled: false),
     ])]
     let shared = config.schedule(maxTimeoutMs: d.maxTimeoutMs)
-    #expect(shared.count == Role.allCases.count + 1)
+    #expect(shared.count == running.count + 1)
     #expect(shared.first { $0.role == .icmpIP4 }?.intervalMs == 1000)
     #expect(shared.first { $0.role == .captivePortal }?.intervalMs == 500)
     #expect(shared.first { $0.role == .captivePortal }?.timeoutMs == 500)
@@ -131,12 +134,12 @@ private struct NormalizeFile: Decodable {
 @Test func theLayoutShowsCardsGraphsAndTraces() throws {
     let d = try Defaults.decode(Spec.file("defaults.json"))
     let layout = ProbeLayout(d.probeConfig.schedule(maxTimeoutMs: d.maxTimeoutMs))
-    #expect(layout.cards.map(\.role) == [.gateway, .icmpIP4, .icmpIP6, .httpsIP4, .httpsIP6, .systemDNS, .directDNS, .captivePortal])
+    #expect(layout.cards.map(\.role) == [.gateway, .icmpIP4, .icmpIP4, .icmpIP6, .icmpIP6, .httpsIP4, .httpsIP4, .httpsIP6, .httpsIP6, .systemDNS, .directDNS, .captivePortal])
     #expect(layout.graphed.map(\.role) == [.gateway, .icmpIP4, .icmpIP6, .httpsIP4, .httpsIP6])
     #expect(layout.traced.map(\.role) == [.traceIP4, .traceIP6])
     #expect(layout.entry(probe("icmp://1.1.1.1"))?.family == .ipv4)
-    #expect(layout.addresses == ["1.1.1.1", "2606:4700:4700::1111"])
-    #expect(layout.entries.map(\.slot) == Array(0..<Role.allCases.count))
+    #expect(layout.addresses == ["1.1.1.1", "2606:4700:4700::1111", "8.8.8.8", "2001:4860:4860::8888"])
+    #expect(layout.entries.map(\.slot) == Array(0..<running.count))
 }
 
 @Test func signInOpensTheCaptivePortalMembersURL() throws {

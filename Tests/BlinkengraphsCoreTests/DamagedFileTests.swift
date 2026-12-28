@@ -136,7 +136,7 @@ private func withStore(_ body: (URL) async throws -> Void) async throws {
         for _ in 0..<Int.random(in: 1...3, using: &random) {
             let i = Int.random(in: 0..<changed.count, using: &random), new = odd.randomElement(using: &random)!
             if let colon = changed[i].lastIndex(of: ":"), Bool.random(using: &random) {
-                changed[i] = changed[i][...colon] + new + (changed[i].hasSuffix(",") ? "," : "")
+                changed[i] = String(changed[i][...colon] + new + (changed[i].hasSuffix(",") ? "," : ""))
             } else {
                 changed[i] = String(changed[i].map { Int.random(in: 0..<40, using: &random) == 0 ? "\u{FFFD}" : $0 })
             }
