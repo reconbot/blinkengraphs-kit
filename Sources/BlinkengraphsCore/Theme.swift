@@ -136,8 +136,11 @@ public struct ThemeCatalog: Sendable {
         return theme
     }
 
-    /// Settings offers as Light Themes only those with a light Appearance, and likewise Dark.
-    public func offered(_ set: Theme.ColorSet) -> [Theme] { themes.filter { $0.has(set) } }
+    /// Settings offers as Light Themes only those with a light Appearance, and likewise Dark. An app that
+    /// can't draw a CRT leaves out the shipped Themes that have one, which would look like another there.
+    public func offered(_ set: Theme.ColorSet, drawsCRT: Bool = false) -> [Theme] {
+        themes.filter { $0.has(set) && (drawsCRT || $0.style.crt == 0 || !shipped.contains($0.id)) }
+    }
 
     /// A setting naming a Theme that no longer ships draws blinkengraphs.
     public func theme(_ id: String) -> Theme { themes.first { $0.id == id } ?? base }
