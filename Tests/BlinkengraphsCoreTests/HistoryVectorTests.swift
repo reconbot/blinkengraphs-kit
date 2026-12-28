@@ -197,6 +197,26 @@ private func graphRange(_ id: String) -> GraphRange {
     expectPoints(Graph.points(.all, now: f.now, source: src, aggregate: f.aggregate), f.expected.points, "all")
 }
 
+@Test func allYoungVectors() throws {
+    struct Expected: Decodable { var draws_as: String; var oldest: Int; var points: [PointJSON] }
+    struct Case: Decodable { var name: String; var now: Int; var results: [ResultJSON]; var expected: Expected }
+    struct F: Decodable { var aggregate: Aggregate; var cases: [Case] }
+    // Newer than the pinned spec until its next bump, which runs this.
+    guard let data = try? Spec.file("vectors/history/all-young.json") else { return }
+    let f = try JSONDecoder().decode(F.self, from: data)
+    let key = HistoryKey(link: Link(interface: "en0", gateway: nil), probe: probe("icmp://1.1.1.1"))
+    for c in f.cases {
+        var h = History(levels: [.init(step: 300, rows: 288), .init(step: 3600, rows: 168), .init(step: 86_400, rows: 365)],
+                        rawSeconds: 7200, g: g)
+        for r in c.results { h.record(key, r.raw); h.advance(now: r.at) }
+        h.advance(now: c.now)
+        let src = h.source(key)
+        #expect(src.oldest == c.expected.oldest, "\(c.name)")
+        #expect(GraphRange.drawn(oldest: c.expected.oldest, now: c.now) == graphRange(c.expected.draws_as), "\(c.name)")
+        expectPoints(Graph.points(.all, now: c.now, source: src, aggregate: f.aggregate), c.expected.points, c.name)
+    }
+}
+
 @Test func historyWritesEveryArchiveBeforePruningAfterALongAbsence() {
     // Measured for ten minutes, then away three days: every Archive still gets its Rows.
     let key = HistoryKey(link: Link(interface: "en0", gateway: nil), probe: probe("icmp://1.1.1.1"))
