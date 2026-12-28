@@ -67,6 +67,15 @@ private func shipped() throws -> [Data] {
     #expect(!catalog.offered(.light).contains { $0.id == "hacker" })
 }
 
+@Test func aShippedCRTIsOfferedOnlyWhereItIsDrawn() throws {
+    var catalog = ThemeCatalog(base: try base(), shipped: try shipped())
+    #expect(catalog.offered(.dark, drawsCRT: true).contains { $0.id == "crt" })
+    #expect(!catalog.offered(.dark).contains { $0.id == "crt" })
+    let file = String(decoding: try Spec.file("tokens/themes/crt.tokens.json"), as: UTF8.self)
+    try catalog.add(Data(file.replacingOccurrences(of: "\"id\": \"crt\"", with: "\"id\": \"mine\"").utf8))
+    #expect(catalog.offered(.dark).contains { $0.id == "mine" }, "a user's own stays, drawn flat")
+}
+
 @Test func aThemeCarriesItsStyle() throws {
     let catalog = ThemeCatalog(base: try base(), shipped: try shipped())
     let win95 = catalog.theme("windows-95")
@@ -75,7 +84,7 @@ private func shipped() throws -> [Data] {
     #expect(win95.colors(.light).color("color.loss") == RGB(hex: "#ff0000"))
     #expect(catalog.theme("hacker").style.monospace)
     #expect(catalog.theme("hacker").style.textGlow > 0 && catalog.theme("synthwave-84").style.textGlow == 0)
-    #expect(catalog.theme("hacker").style.crt == 1 && catalog.theme("synthwave-84").style.crt == 0)
+    #expect(catalog.theme("crt").style.crt == 1 && catalog.theme("hacker").style.crt == 0)
     #expect(catalog.theme("color-blind").style.stroke("memory") == .dashed)
     #expect(catalog.base.style.lineWidth == 1.5 && catalog.base.style.stroke("cpu") == .solid)
 }
