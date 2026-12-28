@@ -12,6 +12,7 @@ This repository is for developers. It implements the [spec](https://github.com/r
 |---|---|
 | `BlinkengraphsCore` | Probe stats, Hop Trace, which Link each Probe uses, Meter scaling, History, defaults, Themes and the Verdict. Foundation only, so it also runs on Linux |
 | `BlinkengraphsNet` | The network Probes, their scheduling and lookups, and watching each Link, on Apple platforms |
+| `CertificateNames` | The hostnames under a domain that public certificates name, from the spec's index files |
 
 ## Use
 
