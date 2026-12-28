@@ -1,5 +1,17 @@
 # Changelog
 
+## [8.0.0](https://github.com/reconbot/blinkengraphs-kit/compare/v7.5.0...v8.0.0) (2026-12-28)
+
+
+### ⚠ BREAKING CHANGES
+
+* Verdict headlines are reworded, and the schedule lists each Internet role twice unless the app sets `ProbeConfig.references`.
+
+### Features
+
+* All reaches back to the oldest data, and a refused Gateway ping isn't loss ([#66](https://github.com/reconbot/blinkengraphs-kit/issues/66)) ([0b7c631](https://github.com/reconbot/blinkengraphs-kit/commit/0b7c631e88416d5817fe93385568ca91a9283dc2))
+* spec 16, one plain Verdict judged by two hosts ([#65](https://github.com/reconbot/blinkengraphs-kit/issues/65)) ([8af1a32](https://github.com/reconbot/blinkengraphs-kit/commit/8af1a32f37a009c07b34c91769d62dfbaaec9eea))
+
 ## [7.5.0](https://github.com/reconbot/blinkengraphs-kit/compare/v7.4.0...v7.5.0) (2026-12-28)
 
 
