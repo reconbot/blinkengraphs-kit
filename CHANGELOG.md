@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.2.0](https://github.com/reconbot/blinkengraphs-kit/compare/v8.1.0...v8.2.0) (2026-12-28)
+
+
+### Features
+
+* spec 16.3.0, Hacker no longer glows ([#74](https://github.com/reconbot/blinkengraphs-kit/issues/74)) ([b0ec9f2](https://github.com/reconbot/blinkengraphs-kit/commit/b0ec9f26b18572ba4205d81fca1add58f7297fea))
+
 ## [8.1.0](https://github.com/reconbot/blinkengraphs-kit/compare/v8.0.0...v8.1.0) (2026-12-28)
 
 
