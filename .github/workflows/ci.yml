@@ -8,6 +8,9 @@ on:
     paths: ['**', '!**/*.md', '!docs/**', '!.github/**', .github/workflows/ci.yml]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
