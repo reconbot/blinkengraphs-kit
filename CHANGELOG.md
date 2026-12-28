@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.3.0](https://github.com/reconbot/blinkengraphs-kit/compare/v8.2.0...v8.3.0) (2026-12-28)
+
+
+### Features
+
+* a certificate name can be known only by the day it was seen ([#76](https://github.com/reconbot/blinkengraphs-kit/issues/76)) ([66aade1](https://github.com/reconbot/blinkengraphs-kit/commit/66aade15f8ee16987c599b6738ba05e1041a5c41))
+
 ## [8.2.0](https://github.com/reconbot/blinkengraphs-kit/compare/v8.1.0...v8.2.0) (2026-12-28)
 
 
