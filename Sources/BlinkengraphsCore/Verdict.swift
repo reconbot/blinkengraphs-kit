@@ -2,7 +2,8 @@
 import Foundation
 
 public enum FaultDomain: String, Codable, Sendable {
-    case localLoad = "LocalLoad", lan = "Lan", isp = "Isp", dns = "Dns", remote = "Remote"
+    /// `internet`: on the way there, where the LAN and the ISP can't be told apart.
+    case localLoad = "LocalLoad", lan = "Lan", isp = "Isp", internet = "Internet", dns = "Dns", remote = "Remote"
     case icmpFiltering = "IcmpFiltering", selfSaturation = "SelfSaturation", offline = "Offline", vpn = "Vpn"
     case captivePortal = "CaptivePortal", clear = "Clear", paused = "Paused", checking = "Checking"
 }

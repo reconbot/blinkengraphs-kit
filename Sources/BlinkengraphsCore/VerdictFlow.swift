@@ -108,6 +108,13 @@ private struct Facts {
         guard let far = (icmp.isEmpty || filtered ? https : icmp).map(\.stat.loss).min() else { return false }
         return far < min(0.05, gatewayLoss / 2)
     }
+    /// It answers no ping, so what is lost before it looks the same as what is lost past it.
+    var gatewayUnseen: Bool { gateway.isEmpty || gatewayLoss >= 1 }
+    /// Whose loss rule 5 tells (spec rules/verdict.md). A ping is one packet; an HTTPS check fails when any of several is late.
+    var teller: Measured {
+        let icmp = internet.filter(\.role.isICMP), https = internet.filter { !$0.role.isICMP }
+        return Self.worst(https.isEmpty || icmp.contains { $0.stat.loss < 0.5 } ? icmp : https)
+    }
     /// spec rules/verdict.md, "Loss past the Gateway".
     func past(_ m: Measured) -> Double {
         guard lanUnstable, gatewayLoss < 1 else { return m.stat.loss }
@@ -126,7 +133,8 @@ private struct Facts {
     func bestLoss(_ ms: [Measured]) -> Double { ms.map(\.stat.loss).min() ?? 1 }
     // Among equals the first in role order.
     var best: Measured { internet.first { m in internet.allSatisfy { m.shown <= $0.shown } }! }
-    var worst: Measured { internet.first { m in internet.allSatisfy { m.shown >= $0.shown } }! }
+    var worst: Measured { Self.worst(internet) }
+    private static func worst(_ ms: [Measured]) -> Measured { ms.first { m in ms.allSatisfy { m.shown >= $0.shown } }! }
 }
 
 private struct RuleResult {
@@ -300,11 +308,14 @@ extension Verdict {
         },
         // 5
         FlowRule(.internet, .isp, "ISP not losing packets", exit: .dns, reads: \.isInternet) { f in
-            let worst = f.worst, loss = pct(worst.stat.loss)
-            guard worst.stat.loss >= 0.05 else { return .passed("every Internet member under 5% lost") }
-            let detail = "worst \(f.pastText(worst)); every Internet member at 5% or more blames the ISP"
+            guard f.worst.stat.loss >= 0.05 else { return .passed("every Internet member under 5% lost") }
+            let teller = f.teller, loss = pct(teller.stat.loss), unseen = f.gatewayUnseen && !f.vpn
+            let detail = "worst \(f.pastText(teller)); every Internet member at 5% or more "
+                + (unseen ? "is loss on the way, and the Gateway answers no ping to tell where" : "blames the ISP")
             guard f.internet.allSatisfy({ f.past($0) >= 0.05 }) else { return .passed(detail) }
-            return .fired(detail, .ispLoss, f.blame, f.past(worst) >= 0.2 ? .crit : .warn, "Your \(f.vpn ? "VPN" : "provider") is losing \(loss) of packets")
+            return .fired(detail, .ispLoss, unseen ? .internet : f.blame, f.past(teller) >= 0.2 ? .crit : .warn, unseen
+                ? "Losing \(loss) of packets on the way to the internet"
+                : "Your \(f.vpn ? "VPN" : "provider") is losing \(loss) of packets")
         },
         // 6: compares hosts, not members. ICMP lost to a host whose HTTPS is fine is not that
         // host's problem.
