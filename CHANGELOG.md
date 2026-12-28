@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.3.0](https://github.com/reconbot/blinkengraphs-kit/compare/v7.2.2...v7.3.0) (2026-12-28)
+
+
+### Features
+
+* the Style carries the Theme's text glow ([#59](https://github.com/reconbot/blinkengraphs-kit/issues/59)) ([a58ab48](https://github.com/reconbot/blinkengraphs-kit/commit/a58ab482ebf612f250cbeb088aa2ca6290189bb0))
+
 ## [7.2.2](https://github.com/reconbot/blinkengraphs-kit/compare/v7.2.1...v7.2.2) (2026-12-27)
 
 
