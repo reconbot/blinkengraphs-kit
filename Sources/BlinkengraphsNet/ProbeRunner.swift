@@ -52,12 +52,13 @@ public struct ProbeRunners: Sendable {
 
     public func run(_ r: ProbeRun) async -> ProbeOutcome {
         let probe = r.probe, address = r.address, interface = r.interface, timeout = r.timeout
-        // TCP and UDP to the LAN are gated by Local Network Privacy (TN3179), but Apple names no
-        // errno for a denied send; EHOSTUNREACH and EPERM are the assumption, and only the
-        // Gateway is on the LAN. ICMP isn't gated (docs/research/local-network-privacy.md).
+        // Local Network Privacy gates TCP and UDP to the LAN (TN3179), but Apple names no errno for a
+        // denied send; EHOSTUNREACH and EPERM are the assumption, and only the Gateway is on the
+        // LAN. TN3179 doesn't mention ICMP: an iPhone let it through, and Macs have been reported
+        // to refuse it, so for ICMP ProbeEngine asks for evidence first (`Gateway.refusedPing`).
         func failed(_ e: Int32) -> ProbeOutcome {
             if noRoute(e) { return .notSent(.unreachable) }
-            return probe.isGateway && probe.scheme != .icmp && (e == EHOSTUNREACH || e == EPERM) ? .notSent(.denied) : .failure
+            return probe.isGateway && (e == EHOSTUNREACH || e == EPERM) ? .notSent(.denied) : .failure
         }
         switch probe.scheme {
         case .icmp:

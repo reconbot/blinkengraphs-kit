@@ -5,7 +5,7 @@ public enum GraphRange: String, CaseIterable, Codable, Identifiable, Sendable {
     case oneMinute = "1m", fifteenMinutes = "15m", oneHour = "1h", oneDay = "24h", sevenDays = "7d", all = "All"
     public var id: Self { self }
 
-    /// Nil for All, which runs from the oldest A3 Row to now.
+    /// Nil for All, which runs from the oldest data to now.
     public var span: Int? {
         switch self {
         case .oneMinute: 60
@@ -27,7 +27,12 @@ public enum GraphRange: String, CaseIterable, Codable, Identifiable, Sendable {
         }
     }
 
-    /// The point width; All's is this times `k`.
+    /// The range All draws as: the shortest that reaches back to `oldest`, or itself past 7d.
+    public static func drawn(oldest: Int, now: Int) -> GraphRange {
+        allCases.first { $0.span.map { now - oldest <= $0 } ?? true } ?? .all
+    }
+
+    /// The point width; All's, past 7d, is this times `k`.
     public var width: Int {
         switch self {
         case .oneMinute: 1
@@ -89,12 +94,23 @@ public struct GraphSource: Sendable {
         self.raw = raw; self.pauses = pauses; self.archives = archives; self.paused = paused; self.g = g
         self.written = written
     }
+
+    /// When this key's data starts, as finely as Raw and the Archives still tell: a daily Row
+    /// starts at midnight, however late in the day its first result came.
+    public var oldest: Int? {
+        var found: (at: Int, step: Int)?
+        let starts = archives.reversed().map { ($0.rows.keys.min(), $0.step) } + [(raw.lazy.map(\.at).min(), 1)]
+        for case (let at?, let step) in starts where found.map({ at < $0.at + $0.step }) ?? true {
+            found = (at, step)
+        }
+        return found?.at
+    }
 }
 
 public enum Graph {
     /// The points of `range` at `now`, ascending; buckets with no results and not Paused have none.
     public static func points(_ range: GraphRange, now: Int, source: GraphSource, aggregate: Aggregate) -> [GraphPoint] {
-        buckets(range, now: now, source: source).compactMap { bucket in
+        buckets(range, now: now, source: source).0.compactMap { bucket in
             let (b, w, row, paused, values) = bucket
             let provisional = now < b + w + source.g
             if paused > Double(w) / 2 {
@@ -113,22 +129,26 @@ public enum Graph {
 
     /// The span's aggregate and loss over the buckets that aren't Paused, for a legend.
     public static func summary(_ range: GraphRange, now: Int, source: GraphSource, aggregate: Aggregate) -> (value: Double?, loss: Double) {
-        let kept = buckets(range, now: now, source: source).filter { $0.paused <= Double($0.w) / 2 }
+        let (all, exact) = buckets(range, now: now, source: source)
+        let kept = all.filter { $0.paused <= Double($0.w) / 2 }
         let row = Row.merge(kept.map(\.row))
         let loss = row.n + row.lost == 0 ? 0 : Double(row.lost) / Double(row.n + row.lost)
-        let value = range.level == 0 ? aggregate.value(ofSamples: kept.flatMap { $0.values ?? [] }) : row.value(aggregate)
+        let value = exact ? aggregate.value(ofSamples: kept.flatMap { $0.values ?? [] }) : row.value(aggregate)
         return (value, loss)
     }
 
     private typealias Bucket = (b: Int, w: Int, row: Row, paused: Double, values: [Double]?)
 
-    private static func buckets(_ range: GraphRange, now: Int, source: GraphSource) -> [Bucket] {
-        let w: Int, from: Int
-        if let span = range.span {
-            (w, from) = (range.width, now - span)
+    /// The buckets, and whether they came from Raw.
+    private static func buckets(_ asked: GraphRange, now: Int, source: GraphSource) -> ([Bucket], Bool) {
+        let range: GraphRange, w: Int, from: Int
+        if let span = asked.span {
+            (range, w, from) = (asked, asked.width, now - span)
         } else {
-            guard let oldest = source.archives[2].rows.keys.min() else { return [] }
-            (w, from) = (86_400 * GraphRange.allK(oldest: oldest, now: now), oldest)
+            guard let oldest = source.oldest else { return ([], false) }
+            range = .drawn(oldest: oldest, now: now)
+            w = range == .all ? 86_400 * GraphRange.allK(oldest: oldest, now: now) : range.width
+            from = oldest
         }
         var src = source
         // Stable, so equal `at`s keep arrival order; each bucket is then one binary search.
@@ -147,7 +167,7 @@ public enum Graph {
             }
             b += w
         }
-        return out
+        return (out, range.level == 0)
     }
 
     /// `src.raw` is sorted by `at`, arrival order kept among equals.
