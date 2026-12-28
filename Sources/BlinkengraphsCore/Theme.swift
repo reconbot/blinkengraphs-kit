@@ -13,6 +13,8 @@ public struct Theme: Sendable, Identifiable, Equatable {
         public var fillOpacity: Double
         public var glow: Double
         public var textGlow: Double
+        /// How strongly to draw as a picture tube, 0 to 1.
+        public var crt: Double
         public var cornerRadius: Double
         public var borderWidth: Double
         public var monospace: Bool
@@ -30,6 +32,7 @@ public struct Theme: Sendable, Identifiable, Equatable {
             fillOpacity = n("fill-opacity", 0...1, 0.18)
             glow = n("glow", 0...12, 0)
             textGlow = n("text-glow", 0...12, 0)
+            crt = n("crt", 0...1, 0)
             cornerRadius = n("corner-radius", 0...16, 6)
             borderWidth = n("border-width", 0...3, 1)
             monospace = t.string("style.font") == "monospace"
