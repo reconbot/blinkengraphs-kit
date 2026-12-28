@@ -1,5 +1,16 @@
 # Changelog
 
+## [9.0.0](https://github.com/reconbot/blinkengraphs-kit/compare/v8.3.0...v9.0.0) (2026-12-28)
+
+
+### ⚠ BREAKING CHANGES
+
+* `FaultDomain` has a new case, `internet`, which every exhaustive switch must name.
+
+### Features
+
+* provider loss is counted in pings, and blamed on nobody while the Gateway is unseen ([#77](https://github.com/reconbot/blinkengraphs-kit/issues/77)) ([98853d0](https://github.com/reconbot/blinkengraphs-kit/commit/98853d0072661706272b66d335ea99d7412a3078))
+
 ## [8.3.0](https://github.com/reconbot/blinkengraphs-kit/compare/v8.2.0...v8.3.0) (2026-12-28)
 
 
