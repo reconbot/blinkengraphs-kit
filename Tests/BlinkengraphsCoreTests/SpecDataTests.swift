@@ -75,6 +75,7 @@ private func shipped() throws -> [Data] {
     #expect(win95.colors(.light).color("color.loss") == RGB(hex: "#ff0000"))
     #expect(catalog.theme("hacker").style.monospace)
     #expect(catalog.theme("hacker").style.textGlow > 0 && catalog.theme("synthwave-84").style.textGlow == 0)
+    #expect(catalog.theme("hacker").style.crt == 1 && catalog.theme("synthwave-84").style.crt == 0)
     #expect(catalog.theme("color-blind").style.stroke("memory") == .dashed)
     #expect(catalog.base.style.lineWidth == 1.5 && catalog.base.style.stroke("cpu") == .solid)
 }

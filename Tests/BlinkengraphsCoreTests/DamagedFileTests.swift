@@ -145,7 +145,7 @@ private func withStore(_ body: (URL) async throws -> Void) async throws {
         guard let theme = try? catalog.add(Data(changed.joined(separator: "\n").utf8)) else { continue }
         read += 1
         #expect(!theme.name.isEmpty && theme.name.unicodeScalars.count <= 60)
-        #expect((0.5...4).contains(theme.style.lineWidth) && (0...12).contains(theme.style.glow) && (0...12).contains(theme.style.textGlow))
+        #expect((0.5...4).contains(theme.style.lineWidth) && (0...12).contains(theme.style.glow) && (0...12).contains(theme.style.textGlow) && (0...1).contains(theme.style.crt))
         for set in [Theme.ColorSet.light, .dark] { #expect(theme.colors(set).color("color.severity.crit") != nil) }
     }
     #expect(read > 100)
