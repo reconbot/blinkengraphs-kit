@@ -371,8 +371,15 @@ public final class ProbeEngine {
         // One a Pause cut records nothing: Measurements decides that from its start and end.
         let end = Date().timeIntervalSince1970
         if !Task.isCancelled {
-            for (send, outcome) in results where routes.stands(send.leg, at: end) {
-                measurements.commit(.init(start: start, end: end, link: send.leg.link, probe: send.scheduled.probe, outcome: outcome))
+            let beyond = Set(results.compactMap { send, outcome -> Link? in
+                guard !send.scheduled.probe.isGateway, case .success = outcome else { return nil }
+                return send.leg.link
+            })
+            for (send, sent) in results where routes.stands(send.leg, at: end) {
+                let probe = send.scheduled.probe
+                let refused = probe.isGateway && probe.scheme == .icmp && sent == .notSent(.denied)
+                let outcome = refused ? Gateway.refusedPing(repliesBeyond: beyond.contains(send.leg.link)) : sent
+                measurements.commit(.init(start: start, end: end, link: send.leg.link, probe: probe, outcome: outcome))
             }
             commit(round.silent, start: start, end: end)
         }

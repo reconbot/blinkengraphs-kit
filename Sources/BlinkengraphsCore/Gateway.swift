@@ -9,4 +9,12 @@ public enum Gateway {
         guard octets.count == 4 else { return false }
         return !(octets[0] == 192 && octets[1] == 0 && octets[2] == 0 && octets[3] < 8)
     }
+
+    /// What a Gateway ping the OS refused to send counts as. Local Network Privacy and a router that
+    /// doesn't answer ARP can both refuse with "no route to host". A reply from beyond the Gateway
+    /// in the same Round, on the same Link, tells them apart: its request went out through the
+    /// router, so only the OS was in the way.
+    public static func refusedPing(repliesBeyond: Bool) -> Measurements.Outcome {
+        repliesBeyond ? .notSent(.denied) : .failure
+    }
 }

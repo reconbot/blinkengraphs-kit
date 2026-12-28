@@ -11,3 +11,8 @@ import BlinkengraphsCore
     #expect(Gateway.isRouter("10.0.0.1") == true)
     #expect(Gateway.isRouter("not an address") == false)
 }
+
+@Test func aRefusedPingIsDeniedOnlyWhenTrafficPassesTheGateway() {
+    #expect(Gateway.refusedPing(repliesBeyond: true) == .notSent(.denied))
+    #expect(Gateway.refusedPing(repliesBeyond: false) == .failure)
+}
