@@ -1,5 +1,12 @@
 # Changelog
 
+## [9.1.0](https://github.com/reconbot/blinkengraphs-kit/compare/v9.0.0...v9.1.0) (2027-01-02)
+
+
+### Features
+
+* the Public Address can be looked up when the person asks ([#82](https://github.com/reconbot/blinkengraphs-kit/issues/82)) ([776c95d](https://github.com/reconbot/blinkengraphs-kit/commit/776c95dc5cfb444609de0e0cc25392746965f3b8))
+
 ## [9.0.0](https://github.com/reconbot/blinkengraphs-kit/compare/v8.3.0...v9.0.0) (2026-12-28)
 
 
