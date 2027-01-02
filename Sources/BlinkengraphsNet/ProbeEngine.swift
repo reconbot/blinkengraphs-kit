@@ -386,6 +386,13 @@ public final class ProbeEngine {
         publish()
     }
 
+    /// The Public Address now, when the person asks, not at its next Round. Returns once it is in.
+    public func lookUpPublicAddressNow() async {
+        guard running, route.satisfied else { return }
+        let asked = schedule.filter { $0.probe.scheme == .public }.map { s in Task { await lookUpPublicAddress(s) } }
+        for task in asked { await task.value }
+    }
+
     /// One Round of a `public://` Probe: the two lookups, read together (spec
     /// rules/public-address.md). It succeeds when the reading is anything but `none`.
     private func lookUpPublicAddress(_ s: ScheduledProbe) async {
